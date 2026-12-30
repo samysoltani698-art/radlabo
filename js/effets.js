@@ -9,6 +9,14 @@ export const STYLES = {
     'Écho': { reverb: 12, echo: 48, vitesse: 380, graves: -4, aigus: 2 },
     'Vieux vinyle': { reverb: 14, graves: -10, mediums: 6, aigus: -11 },
   },
+  batterie: {
+    'Naturel': {},
+    'Plus lourd': { graves: 6 },
+    'Claquant': { graves: 1, aigus: 5 },
+    'Grande salle': { reverb: 34, graves: -2 },
+    'Étouffé': { mediums: -2, aigus: -11 },
+    'Dub': { reverb: 18, echo: 34, vitesse: 380 },
+  },
   prod: {
     'Naturel': {},
     'Place à la voix': { mediums: -5, aigus: -1 },
@@ -92,5 +100,5 @@ export function creerTable(c, sortie, gainDe) {
     reverb?.disconnect(); echo?.forEach(h => h.disconnect());
     pistes.clear();
   }
-  return { ajouter, regler, fermer };
+  return { ajouter, regler, fermer, entree: id => pistes.get(id)?.entree };
 }

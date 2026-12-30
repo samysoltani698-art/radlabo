@@ -1,5 +1,5 @@
 // La timeline : dessin des morceaux, zoom, sélection et déplacement au doigt.
-import { PICS_PAR_SECONDE, debutDe } from './moteur.js';
+import { PICS_PAR_SECONDE, debutDe, pic } from './moteur.js';
 import { toile } from './cadran.js';
 import { aimanter, poser } from './montage.js';
 
@@ -39,7 +39,7 @@ export function suivre(t) {
 }
 
 export function dessinerPiste(p, bande) {
-  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, voix = p.genre === 'voix';
+  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, voix = p.genre === 'voix', beat = p.genre === 'batterie';
   const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;
   const ordre = [...p.morceaux].sort((a, b) => (a.id === choisi) - (b.id === choisi)); // le morceau choisi passe devant
   for (const m of ordre) {
@@ -47,17 +47,17 @@ export function dessinerPiste(p, bande) {
     if (x1 < 0 || x0 > l) continue;
     const vu = m.id && m.id === choisi;
     g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9);
-    g.fillStyle = vu ? (voix ? '#54411a' : '#1f5136') : voix ? '#2a210d' : '#102a1b'; g.fill();
-    const pics = direct ? enPrise.pics : app.sons.get(m.son)?.pics;
-    if (pics) {
+    g.fillStyle = vu ? (voix ? '#54411a' : beat ? '#1b4f52' : '#1f5136') : voix ? '#2a210d' : beat ? '#0c2628' : '#102a1b'; g.fill();
+    const son = direct ? enPrise : app.sons.get(m.son);
+    if (son?.pics) {
       g.save(); g.clip();
-      g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : voix ? '#d8ae4a' : '#5fae82';
-      const fin = Math.min(pics.length, Math.floor((m.decalage + m.duree) * PICS_PAR_SECONDE)); // rien après la coupe
+      g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : voix ? '#d8ae4a' : beat ? '#7fd6d0' : '#5fae82';
+      const fin = Math.min(son.boucle ? Infinity : son.pics.length, Math.floor((m.decalage + m.duree) * PICS_PAR_SECONDE)); // rien après la coupe
       const pas = Math.max(3 * parPx, 1 / PICS_PAR_SECONDE); // en secondes
       for (let q = Math.floor(Math.max(0, v0 - debut) / pas); q * pas < Math.min(m.duree, v0 + span - debut); q++) {
         let v = 0;
         const j0 = Math.floor((q * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6), j1 = Math.max(j0 + 1, Math.floor(((q + 1) * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6));
-        for (let j = Math.max(0, j0); j < j1 && j < fin; j++) if (pics[j] > v) v = pics[j];
+        for (let j = Math.max(0, j0); j < j1 && j < fin; j++) v = Math.max(v, pic(son, j));
         const t = Math.max(2, Math.min(1, v * k) * haut);
         g.fillRect(x0 + q * pas / parPx, bas - (haut + t) / 2, Math.max(2, pas / parPx - 1), t);
       }
@@ -137,7 +137,7 @@ export function brancherTimeline(options) {
     if (!geste.mode && Math.abs(e.clientX - geste.x0) > 7) {
       if (geste.m && geste.m.id === choisi) {
         geste.origine = geste.m.debut; geste.echelle = visible(); etendue = total(); geste.mode = 'morceau';
-        geste.reperes = [0, app.position(), ...app.pistes().flatMap(p => p.morceaux.filter(m => m !== geste.m).flatMap(m => [debutDe(p, m), debutDe(p, m) + m.duree]))];
+        geste.reperes = [0, app.position(), ...app.temps(geste.p), ...app.pistes().flatMap(p => p.morceaux.filter(m => m !== geste.m).flatMap(m => [debutDe(p, m), debutDe(p, m) + m.duree]))];
         app.debutGeste(); boucle = requestAnimationFrame(glisser);
       } else geste.mode = 'vue';
     }

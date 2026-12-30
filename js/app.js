@@ -3,6 +3,8 @@ import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
 import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
+import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
+import { trouverTempo } from './tempo.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
 import * as montage from './montage.js';
@@ -15,6 +17,7 @@ const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slic
 
 const projetNeuf = () => ({ id: nouvelId(), version: 1, nom: '', texte: '', pistes: [] });
 let projet = projetNeuf();
+let metro = false, boucler = false, grilleVue = null; // métronome, lecture en boucle, cases affichées
 let accueil = true; // sur la page d'accueil, ou dans un projet
 const sons = new Map(); // id -> { tampon, pics }
 let barres = null, occupe = false, reprendre = false, dernierDessin = '';
@@ -34,12 +37,12 @@ function dire(texte, duree = 3500, action) { // action : [mot, fonction] ajoute 
 }
 function ouvrirPanneau(titre) {
   $('panneau-titre').textContent = titre;
-  $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK';
+  $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK'; boucler = false; grilleVue = null;
   if (!$('panneau').open) $('panneau').showModal();
   return $('panneau-corps');
 }
 $('fermer').onclick = () => $('panneau').close();
-$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; });
+$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; boucler = false; grilleVue = null; });
 $('panneau').onclick = e => { if (e.target === $('panneau')) $('panneau').close(); };
 
 /* ---------- projet ---------- */
@@ -50,10 +53,11 @@ const horloge = s => { const t = s + .01; return Math.floor(t / 60) + ':' + Stri
 
 /* ---------- annuler / rétablir ---------- */
 const HISTOIRE_MAX = 60;
-let passe = [], futur = [], present = '[]';
+const photo = () => JSON.stringify({ pistes: projet.pistes, tempo: projet.tempo, premier: projet.premier });
+let passe = [], futur = [], present = photo();
 // À appeler après chaque changement des pistes : retient l'état d'avant et sauvegarde.
 function valider() {
-  const neuf = JSON.stringify(projet.pistes);
+  const neuf = photo();
   if (neuf !== present) {
     passe.push(present); present = neuf; futur = [];
     if (passe.length > HISTOIRE_MAX) passe.shift();
@@ -63,19 +67,26 @@ function valider() {
 }
 function oublierSons() { // libère la mémoire des sons devenus inaccessibles, même en annulant
   const tout = [...passe, present, ...futur].join();
-  for (const id of sons.keys()) if (!tout.includes(id)) sons.delete(id);
+  // Les boucles de batterie se refabriquent : on ne garde que les 8 dernières, pour ménager la mémoire du téléphone.
+  const beats = [...sons.keys()].filter(id => id.startsWith('beat-') && !present.includes(id)).slice(0, -8);
+  for (const id of sons.keys()) if (!tout.includes(id) || beats.includes(id)) sons.delete(id);
 }
-function remonter(de, vers) {
+async function remonter(de, vers) {
   if (occupe || !de.length) return;
   const jouait = moteur.joue(), t = moteur.ou();
   moteur.arreter();
   vers.push(present); present = de.pop();
-  projet.pistes = JSON.parse(present);
+  Object.assign(projet, { tempo: undefined, premier: undefined }, JSON.parse(present)); reglerMetro();
+  occupe = true;
+  try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); } finally { occupe = false; }
   moteur.allerA(Math.min(t, duree()));
   afficher(); sauverVite();
   if (jouait && duree()) lire();
 }
-const annuler = () => remonter(passe, futur), retablir = () => remonter(futur, passe);
+// Les appuis rapides s'enchaînent, aucun n'est perdu.
+let fileAnnuler = Promise.resolve();
+const enFile = (de, vers) => { fileAnnuler = fileAnnuler.then(() => remonter(de(), vers())).catch(console.error); };
+const annuler = () => enFile(() => passe, () => futur), retablir = () => enFile(() => futur, () => passe);
 
 let attente = null;
 function sauver() { clearTimeout(attente); attente = setTimeout(sauverVite, 300); }
@@ -140,7 +151,7 @@ async function nommer(pr) {
 function montrerNom() { $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
 
 function changerDeProjet(pr) {
-  projet = pr; present = JSON.stringify(pr.pistes); passe = []; futur = [];
+  projet = pr; present = photo(); metro = false; reglerMetro(); passe = []; futur = [];
   vueTexte = false; $('mots').value = pr.texte || '';
   moteur.allerA(0); timeline.remettreAZero();
 }
@@ -221,6 +232,8 @@ async function ouvrir(id) {
   sons.clear();
   for (const idSon of new Set(p.pistes.flatMap(x => x.morceaux.map(m => m.son)))) {
     try {
+      const beat = p.pistes.find(x => x.motif && x.morceaux.some(m => m.son === idSon));
+      if (beat) { sons.set(idSon, await faireBeat(beat.motif, p.tempo)); continue; }
       const s = await stockage.lire('sons', idSon), tampon = await moteur.decoder(s.octets);
       const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
       // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
@@ -299,8 +312,11 @@ async function commencer() {
   pause();
   const total = duree(), depuis = moteur.ou() >= total - .05 ? 0 : moteur.ou();
   const n = projet.pistes.filter(p => p.genre === 'voix').length + 1;
+  // Décompte : 4 temps au tempo du projet, sinon 3 temps tranquilles.
+  let temps = projet.tempo ? 60 / projet.tempo : TEMPS;
+  while (temps < .42) temps *= 2;
   const p = prise = {
-    id: nouvelId(), etat: 'prepare', depuis, deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
+    id: nouvelId(), etat: 'prepare', depuis, temps, compte: projet.tempo ? 4 : 3, deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
     piste: { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
   };
   occupe = true; accueil = false; timeline.choisir(null);
@@ -315,9 +331,9 @@ async function commencer() {
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
   p.retard = lireCalage() ?? moteur.retardEstime();
   try {
-    p.depart = await moteur.jouer(projet.pistes, sons, depuis, 3 * TEMPS + .15);
+    p.depart = await moteur.jouer(projet.pistes, sons, depuis, p.compte * temps + .15);
     if (prise !== p) return;
-    p.clics = [3, 2, 1].map(i => moteur.clic(p.depart - i * TEMPS, i === 3));
+    p.clics = [4, 3, 2, 1].slice(4 - p.compte).map(i => moteur.clic(p.depart - i * temps, i === p.compte));
     p.etat = 'decompte';
   } catch { ranger(p); dire('Le son est bloqué. Réessaie.'); }
 }
@@ -526,18 +542,20 @@ function afficher() {
   $('cadran').hidden = vueTexte; $('paroles').hidden = !vueTexte;
   $('texte').setAttribute('aria-pressed', vueTexte);
   $('mots').readOnly = !!prise;
+  $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
+  $('tempo').classList.toggle('actif', metro);
   document.body.classList.toggle('studio', !vide);
   $('accueil').hidden = !vide; $('studio').hidden = vide; $('transport').hidden = vide;
   $('ajout').hidden = projet.pistes.length >= PISTES_MAX;
   $('pistes').textContent = '';
   for (const p of prise ? [...projet.pistes, prise.piste] : projet.pistes) {
-    const voix = p.genre === 'voix', d = document.createElement('div');
-    d.className = 'piste' + (voix ? ' voix' : '') + (p.muet ? ' muette' : '');
-    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
-    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? 'Voix' : 'Prod';
+    const voix = p.genre === 'voix', beat = p.genre === 'batterie', d = document.createElement('div');
+    d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : '') + (p.muet ? ' muette' : '');
+    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
+    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? 'Voix' : beat ? 'Batterie' : 'Prod';
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
     d.querySelector('button').onclick = () => reglages(p);
-    d.querySelector('.nom').textContent = p.nom;
+    d.querySelector('.nom').textContent = beat ? p.motif.style : p.nom;
     // Rend la bande « cliquable » : sinon Chrome dévie le doigt vers le bouton voisin.
     d.querySelector('.bande').onclick = e => e.stopPropagation();
     $('pistes').append(d);
@@ -555,14 +573,14 @@ function image(temps) {
   requestAnimationFrame(image);
   const total = longueur();
   if (prise) suivrePrise(total);
-  if (!prise && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); }
+  if (!prise && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); if (boucler && $('panneau').open) lire(); }
   const t = Math.min(total, moteur.ou()), part = total ? t / total : 0;
   const cle = total && !prise ? `${t}|${moteur.joue()}|${innerWidth}|${innerHeight}` : temps;
   if (cle === dernierDessin) return; // rien n'a bougé : on économise la batterie
   dernierDessin = cle;
   if (moteur.joue() && !prise) timeline.suivre(t);
   dessinerCadran($('anneau'), { barres, part, niveau: moteur.niveau(), temps, rouge: !!prise });
-  const compte = prise?.etat === 'decompte' ? Math.max(1, Math.min(3, Math.ceil(moteur.avantDepart() / TEMPS))) : 0;
+  const compte = prise?.etat === 'decompte' ? Math.max(1, Math.min(prise.compte, Math.ceil(moteur.avantDepart() / prise.temps))) : 0;
   $('temps').textContent = compte || (prise && prise.etat !== 'prise' ? '…' : horloge(t));
   $('temps-texte').textContent = horloge(t);
   $('compte').hidden = !(compte && vueTexte); $('compte').textContent = compte;
@@ -573,6 +591,7 @@ function image(temps) {
   const ou = (t - timeline.depuis()) / timeline.visible();
   document.querySelectorAll('.tete-lecture').forEach(e => { e.style.left = ou * 100 + '%'; e.hidden = ou < 0 || ou > 1; });
   $('couper').disabled = !coupeIci();
+  montrerPas(t);
 }
 
 /* ---------- montage ---------- */
@@ -615,6 +634,12 @@ let jouaitAvant = false;
 timeline.brancherTimeline({
   conteneur: $('pistes'), regle: $('regle'), sons, nouvelId,
   pistes: () => projet.pistes, prise: () => prise, occupe: () => occupe, longueur, position: () => moteur.ou(),
+  temps: p => { // la batterie se colle aux temps
+    if (p.genre !== 'batterie') return [];
+    const b = 60 / projet.tempo, r = [];
+    for (let t = projet.premier || 0; t < longueur() + 30; t += b) r.push(t);
+    return r;
+  },
   change: () => { dernierDessin = ''; $('moins').disabled = timeline.zoome() === 1; },
   toucher: t => { deplacer(t); finDeplacement(); etatEdition(); },
   debutGeste: () => { jouaitAvant = moteur.joue(); pause(); },
@@ -624,18 +649,198 @@ $('annuler').onclick = annuler; $('retablir').onclick = retablir;
 $('couper').onclick = couper; $('effacer').onclick = effacerMorceau;
 $('plus').onclick = () => timeline.zoomer(2); $('moins').onclick = () => timeline.zoomer(.5);
 
+/* ---------- tempo et métronome ---------- */
+const TEMPO = 90; // tant que rien n'est choisi
+const prod = () => projet.pistes.find(p => p.genre === 'prod' && sons.has(p.morceaux[0].son));
+function reglerMetro() { moteur.reglerMetronome(metro ? { tempo: projet.tempo || TEMPO, premier: projet.premier || 0 } : null); }
+
+async function faireBeat(motif, tempo) {
+  const taux = moteur.contexte().sampleRate, { donnees, boucle } = await fabriquer(motif, tempo, taux);
+  const tampon = moteur.contexte().createBuffer(1, donnees.length, taux); tampon.copyToChannel(donnees, 0);
+  return { tampon, boucle, pics: moteur.calculerPics(tampon) };
+}
+// Refabrique la boucle après un changement, et la remplace en pleine lecture.
+let tourBeat = 0;
+async function rafraichirBeat(p) {
+  const moi = ++tourBeat, son = await faireBeat(p.motif, projet.tempo);
+  if (moi !== tourBeat || !projet.pistes.includes(p)) return; // un changement plus récent a pris le relais
+  const id = 'beat-' + nouvelId();
+  sons.set(id, son);
+  for (const m of p.morceaux) m.son = id;
+  moteur.remplacer(p, sons);
+  valider(); redessiner();
+}
+async function changerTempo(bpm, premier = projet.premier || 0) {
+  bpm = Math.max(50, Math.min(220, Math.round(bpm * 100) / 100));
+  const avant = projet.tempo || TEMPO, premier0 = projet.premier || 0, beats = projet.pistes.filter(p => p.motif);
+  projet.tempo = bpm; projet.premier = premier;
+  reglerMetro();
+  const fin = Math.max(0, ...projet.pistes.filter(x => !x.motif).flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
+  for (const p of beats) {
+    const [m, autre] = p.morceaux, plein = !autre && Math.abs(m.debut + m.duree - fin) < .05; // elle couvrait tout le morceau : elle continue
+    if (plein) remplir(p, m.son); else etirer(p, avant, bpm, premier0, premier);
+    await rafraichirBeat(p);
+  }
+  if (!beats.length) valider();
+  afficher();
+}
+// Analyse la prod ; autour : tempo tapé au doigt, pour affiner.
+function analyserProd(autour) {
+  const p = prod();
+  if (!p) return null;
+  const m = p.morceaux[0], r = trouverTempo(sons.get(m.son).tampon, autour);
+  if (!r) return null;
+  const mesure = 240 / r.bpm; // la prod a pu être déplacée ou coupée
+  r.premier = (((m.debut - m.decalage + r.premier) % mesure) + mesure) % mesure;
+  return r;
+}
+const souffler = () => new Promise(ok => setTimeout(ok, 60)); // laisse l'écran s'afficher avant un gros calcul
+
+let tapes = [];
+function panneauTempo() {
+  if (occupe) return;
+  const corps = ouvrirPanneau('Tempo'), aProd = !!prod();
+  $('ecouter').hidden = !duree(); boucler = true; tapes = [];
+  const d = document.createElement('div'); d.className = 'bpm';
+  d.innerHTML = '<button aria-label="Plus lent">−</button><div><output></output><small>BPM</small></div><button aria-label="Plus vite">+</button>';
+  corps.append(d);
+  const montrer = () => { const t = projet.tempo || TEMPO; d.querySelector('output').textContent = String(+t.toFixed(1)).replace('.', ','); m.textContent = metro ? 'Couper le métronome' : 'Activer le métronome'; m.classList.toggle('or', !metro); if (c) c.placer(Math.round(t)); };
+  const mettre = async (v, premier) => { await changerTempo(v, premier); montrer(); };
+  const [moins, plus] = d.querySelectorAll('button');
+  moins.onclick = () => mettre(Math.ceil(projet.tempo || TEMPO) - 1); plus.onclick = () => mettre(Math.floor(projet.tempo || TEMPO) + 1);
+  const c = curseur(corps, 'Lent ou rapide', 'bpm', 50, 200, 90, v => v + ' BPM', () => {}, () => mettre(+$('bpm').value));
+  const m = bouton(corps, '', '', () => { metro = !metro; if (!projet.tempo) return mettre(TEMPO); reglerMetro(); montrer(); afficher(); });
+  if (aProd) {
+    const t = bouton(corps, 'Trouver le tempo de ma prod', '', async () => {
+      t.textContent = 'J\'écoute ta prod…'; await souffler();
+      const r = analyserProd(); t.textContent = 'Trouver le tempo de ma prod';
+      if (!r) return dire('Je n\'ai pas trouvé. Essaie « Taper en rythme ».');
+      await mettre(r.bpm, r.premier); info.innerHTML = r.sur ? 'Trouvé. Active le métronome et écoute s\'il tombe pile.' : 'Je ne suis pas sûr. Vérifie avec le métronome, ou tape en rythme.';
+    });
+  }
+  const tape = bouton(corps, 'Taper en rythme', '', () => {
+    const n = performance.now();
+    if (n - tapes.at(-1) > 2000) tapes = [];
+    tapes.push(n);
+    if (tapes.length < 5) { tape.textContent = `Continue… ${5 - tapes.length}`; return; }
+    const e = tapes.slice(-9).slice(1).map((x, i) => x - tapes.slice(-9)[i]).sort((a, b) => a - b), bpm = 60000 / e[e.length >> 1];
+    tape.textContent = 'Taper en rythme';
+    clearTimeout(tape.fin); tape.fin = setTimeout(async () => { tapes = []; const r = analyserProd(bpm); await mettre(r?.bpm || Math.round(bpm), r?.premier); }, 900);
+  });
+  if (aProd) {
+    const g = document.createElement('div'); g.className = 'actions';
+    g.innerHTML = '<button class="pilule">Deux fois plus lent</button><button class="pilule">Deux fois plus vite</button><button class="pilule" style="grid-column:1/3">Décaler d\'un temps</button>';
+    corps.append(g);
+    const [lent, vite, decaler] = g.children, t = () => projet.tempo || TEMPO;
+    lent.onclick = () => t() / 2 >= 50 && mettre(t() / 2); vite.onclick = () => t() * 2 <= 220 && mettre(t() * 2);
+    decaler.onclick = () => mettre(t(), ((projet.premier || 0) + 60 / t()) % (240 / t()));
+  }
+  const info = texte(corps, aProd ? 'Le « clic » aigu du métronome doit tomber sur le premier temps. Sinon, touche « Décaler d\'un temps ».' : 'Le métronome t\'aide à rester en rythme. Il ne sera pas dans ton morceau final.');
+  montrer();
+}
+
+/* ---------- batterie ---------- */
+function panneauBeat() {
+  if (occupe) return;
+  const p = projet.pistes.find(x => x.motif);
+  if (p) return reglages(p, 'rythme');
+  if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  const corps = ouvrirPanneau('Choisis un style');
+  corps.append(grilleStyles(null, creerBeat));
+  if (prod()) texte(corps, 'Je cale la batterie sur le tempo de ta prod.');
+}
+function grilleStyles(actif, choisir) {
+  const g = document.createElement('div'); g.className = 'styles';
+  for (const nom of Object.keys(RYTHMES)) {
+    const b = document.createElement('button'); b.textContent = nom; b.setAttribute('aria-pressed', nom === actif); b.onclick = () => choisir(nom);
+    g.append(b);
+  }
+  return g;
+}
+async function creerBeat(style) {
+  if (occupe) return;
+  moteur.reveiller().catch(() => {});
+  occupe = true;
+  let sur = true;
+  try {
+    if (!projet.tempo) {
+      let r = null;
+      if (prod()) { texte($('panneau-corps'), 'J\'écoute ta prod…'); await souffler(); r = analyserProd(); sur = !!r?.sur; }
+      projet.tempo = r?.bpm || RYTHMES[style].conseil; projet.premier = r?.premier || 0;
+      reglerMetro();
+    }
+    const motif = creerMotif(style, 0, projet.tempo), id = 'beat-' + nouvelId();
+    sons.set(id, await faireBeat(motif, projet.tempo));
+    const p = { id: nouvelId(), genre: 'batterie', nom: 'Batterie', volume: .8, muet: false, motif, morceaux: [] };
+    remplir(p, id);
+    projet.pistes.push(p); accueil = false;
+    if (moteur.joue()) moteur.arreter();
+    moteur.allerA(0); valider(); occupe = false; afficher();
+    reglages(p, 'rythme'); lire();
+    if (!sur) dire('Tempo pas certain : vérifie-le avec le bouton Tempo.', 5000);
+  } finally { occupe = false; }
+}
+// Une batterie du premier temps jusqu'à la fin des autres pistes (ou 8 mesures si elle est seule).
+function remplir(p, son) {
+  const fin = Math.max(0, ...projet.pistes.filter(x => x !== p).flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree))), debut = projet.premier || 0;
+  p.morceaux = [{ id: nouvelId(), son, debut, decalage: 0, duree: fin > debut + 1 ? fin - debut : dureeBoucle(p.motif, projet.tempo) * 4 }];
+}
+let instrument = 'kick';
+function reglageRythme(p, corps) {
+  const styles = grilleStyles(p.motif.style, async nom => {
+    const version = nom === p.motif.style ? p.motif.version + 1 : 0; // retoucher le même style donne une variante
+    p.motif = creerMotif(nom, version, projet.tempo);
+    await rafraichirBeat(p); afficher(); reglages(p, 'rythme');
+  });
+  corps.append(styles);
+  texte(corps, 'Retouche le même style pour une variante.');
+  const pads = document.createElement('div'); pads.className = 'instruments';
+  const grille = document.createElement('div'); grille.className = 'grille';
+  const montrer = () => {
+    for (const b of pads.children) b.setAttribute('aria-pressed', b.dataset.i === instrument);
+    p.motif.grille[instrument].forEach((v, i) => { const b = grille.children[i]; b.className = v ? 'on' : ''; b.textContent = v > 1 ? '×' + v : ''; b.setAttribute('aria-pressed', !!v); });
+  };
+  for (const [cle, nom] of INSTRUMENTS) {
+    const b = document.createElement('button'); b.textContent = nom; b.dataset.i = cle;
+    b.onclick = () => { instrument = cle; montrer(); moteur.reveiller().then(() => essayer(moteur.contexte(), moteur.sortieDirecte(), p.motif.kit, cle)); };
+    pads.append(b);
+  }
+  for (let i = 0; i < 32; i++) {
+    const b = document.createElement('button'); b.setAttribute('aria-label', `Mesure ${(i >> 4) + 1}, case ${i % 16 + 1}`);
+    b.onclick = () => {
+      const l = p.motif.grille[instrument], max = instrument === 'charley' ? 3 : 1; // charley : coup, double, triple, rien
+      l[i] = (l[i] + 1) % (max + 1);
+      if (l[i] && !moteur.joue()) moteur.reveiller().then(() => essayer(moteur.contexte(), moteur.sortieDirecte(), p.motif.kit, instrument));
+      montrer(); rafraichirBeat(p);
+    };
+    grille.append(b);
+  }
+  corps.append(pads, grille);
+  bouton(corps, 'Jouer sur tout le morceau', '', () => { remplir(p, p.morceaux[0].son); apresMontage(); dire('La batterie couvre tout le morceau.', 2500); });
+  grilleVue = { p, grille }; montrer();
+}
+function montrerPas(t) { // allume la case en train de jouer
+  if (!grilleVue) return;
+  const { p, grille } = grilleVue, m = moteur.joue() && p.morceaux.find(x => t >= x.debut && t < x.debut + x.duree), l = dureeBoucle(p.motif, projet.tempo);
+  const pas = m ? Math.floor((t - m.debut + m.decalage) % l / l * 32) : -1;
+  grille.querySelector('.ici')?.classList.remove('ici');
+  if (pas >= 0) grille.children[pas]?.classList.add('ici');
+}
+
 /* ---------- réglages d'une piste ---------- */
-const ONGLETS = { volume: 'Volume', effets: 'Effets', calage: 'Calage' };
+const ONGLETS = { rythme: 'Rythme', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
-  if (choix === 'calage' && !voix) choix = 'volume';
+  const beat = p.genre === 'batterie';
+  if ((choix === 'calage' && !voix) || (choix === 'rythme' && !beat)) choix = 'volume';
+  boucler = choix === 'rythme';
   onglet = choix;
   $('ecouter').hidden = false;
   const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
   for (const [cle, nom] of Object.entries(ONGLETS)) {
-    if (cle === 'calage' && !voix) continue;
+    if ((cle === 'calage' && !voix) || (cle === 'rythme' && !beat)) continue;
     const b = document.createElement('button');
     b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
     b.onclick = () => reglages(p, cle);
@@ -643,7 +848,7 @@ function reglages(p, choix = onglet) {
   }
   const page = document.createElement('div');
   corps.append(o, page);
-  ({ volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
+  ({ rythme: reglageRythme, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
 }
 
 function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
@@ -701,7 +906,8 @@ $('logo').onclick = allerAccueil;
 $('nom-projet').onclick = () => renommer(projet);
 $('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };
-document.querySelectorAll('[data-bientot]').forEach(b => { b.onclick = () => dire(b.dataset.bientot); });
+$('beat').onclick = $('mon-beat').onclick = panneauBeat;
+$('tempo').onclick = () => panneauTempo();
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
   i.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };

@@ -24,7 +24,6 @@ const temps = async () => { const [m, s] = (await p.textContent('#temps')).split
 const pistes = () => p.locator('.piste').count();
 const charger = n => p.locator('.import').last().setInputFiles(fic(n));
 await p.screenshot({ path: join(vues, 'accueil.png') });
-await p.click('text=Batterie'); await message('étape 5'); ok('boutons à venir expliqués');
 await charger('faux.mp3'); await message('illisible'); assert.equal(await pistes(), 0); ok('faux fichier refusé');
 await charger('long.wav'); await message('10 minutes'); assert.equal(await pistes(), 0); ok('fichier trop long refusé');
 let n = 0;

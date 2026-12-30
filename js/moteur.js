@@ -54,6 +54,9 @@ export function dureeFichier(blob) {
 
 export const decoder = octets => contexte().decodeAudioData(octets);
 
+// Numéro du niveau à dessiner : une boucle de batterie recommence sans fin.
+export const pic = (son, j) => son.pics[son.boucle ? Math.floor((j / PICS_PAR_SECONDE + 1e-6) % son.boucle * PICS_PAR_SECONDE) : j] || 0;
+
 // Résumé visuel du son : un niveau (0 à 1) toutes les 20 ms.
 export function calculerPics(tamponAudio) {
   const pas = tamponAudio.sampleRate / PICS_PAR_SECONDE, n = Math.ceil(tamponAudio.length / pas);
@@ -90,6 +93,50 @@ export const force = p => p.volume;
 export const debutDe = (p, m) => m.debut - (p.ajust || 0);
 const gainDe = p => (p.muet ? 0 : force(p));
 
+// Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
+function lancer(p, g, sons, depuis, quand) {
+  for (const m of souder(p.morceaux)) {
+    const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
+    if (!son || fin <= depuis) continue;
+    const saut = Math.max(0, depuis - debut), s = ac.createBufferSource();
+    s.buffer = son.tampon;
+    // Fondu de 3 ms aux coupes, pour éviter les « clics ».
+    const f = ac.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
+    if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
+    if ((son.boucle || m.decalage + m.duree < son.tampon.duration - .001) && t1 - t0 > .008) { f.gain.setValueAtTime(1, t1 - .003); f.gain.linearRampToValueAtTime(0, t1); }
+    s.connect(f).connect(g);
+    if (son.boucle) { s.loop = true; s.start(t0, (m.decalage + saut) % son.boucle); s.stop(t1); } // batterie : une boucle qui tourne
+    else s.start(t0, m.decalage + saut, m.duree - saut);
+    s.piste = p.id; sources.push(s);
+  }
+}
+// Change les sons d'une piste en pleine lecture, sans coupure.
+export function remplacer(p, sons) {
+  const g = enLecture && table.entree(p.id);
+  if (!g) return false;
+  const quand = Math.max(depart, ac.currentTime + .04);
+  sources = sources.filter(s => { if (s.piste !== p.id) return true; try { s.stop(quand); } catch {} return false; });
+  lancer(p, g, sons, position + quand - depart, quand);
+  return true;
+}
+
+/* ---------- métronome ---------- */
+let metro = null, clicMetro = null; // { tempo, premier }
+export function reglerMetronome(reglage) {
+  metro = reglage;
+  if (!enLecture) return;
+  const quand = Math.max(depart, ac.currentTime + .04);
+  try { clicMetro?.stop(quand); } catch {}
+  clicMetro = null; lancerMetronome(position + quand - depart, quand);
+}
+function lancerMetronome(depuis, quand) {
+  if (!metro) return;
+  const n = Math.round(240 / metro.tempo * ac.sampleRate), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), mesure = n / ac.sampleRate;
+  for (let k = 0; k < 4; k++) for (let i = 0, o = Math.round(k * n / 4), f = k ? 1000 : 1600; i < ac.sampleRate * .05; i++) d[o + i] = Math.sin(2 * Math.PI * f * i / ac.sampleRate) * Math.exp(-i / ac.sampleRate * 90) * (k ? .4 : .55);
+  clicMetro = ac.createBufferSource(); clicMetro.buffer = b; clicMetro.loop = true; clicMetro.connect(sortie);
+  clicMetro.start(quand, (((depuis - metro.premier) % mesure) + mesure) % mesure);
+}
+
 // Démarre la lecture ; renvoie l'heure audio exacte du départ.
 export async function jouer(pistes, sons, depuis, dans = .06) {
   arreter();
@@ -98,24 +145,9 @@ export async function jouer(pistes, sons, depuis, dans = .06) {
   position = depuis;
   depart = ac.currentTime + dans;
   table = creerTable(ac, sortie, gainDe);
-  for (const p of pistes) {
-    const g = table.ajouter(p);
-    for (const m of souder(p.morceaux)) {
-      const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
-      if (!son || fin <= depuis) continue;
-      const saut = Math.max(0, depuis - debut);
-      const s = ac.createBufferSource();
-      s.buffer = son.tampon;
-      // Fondu de 3 ms aux coupes, pour éviter les « clics ».
-      const f = ac.createGain(), t0 = depart + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
-      if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
-      if (m.decalage + m.duree < son.tampon.duration - .001 && t1 - t0 > .008) { f.gain.setValueAtTime(1, t1 - .003); f.gain.linearRampToValueAtTime(0, t1); }
-      s.connect(f).connect(g);
-      s.start(t0, m.decalage + saut, m.duree - saut);
-      sources.push(s);
-    }
-  }
+  for (const p of pistes) lancer(p, table.ajouter(p), sons, depuis, depart);
   enLecture = true;
+  lancerMetronome(depuis, depart);
   return depart;
 }
 
@@ -123,6 +155,8 @@ export function arreter() {
   if (enLecture) position = ou();
   enLecture = false;
   for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
+  try { clicMetro?.stop(); } catch {}
+  clicMetro = null;
   table?.fermer(); table = null;
   sources = [];
 }

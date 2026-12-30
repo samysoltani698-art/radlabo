@@ -1,5 +1,5 @@
 // Le cadran : le morceau entier dessiné en cercle. On tourne autour pour se déplacer.
-import { debutDe, force } from './moteur.js';
+import { debutDe, force, pic } from './moteur.js';
 
 const BARRES = 144;
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
@@ -55,14 +55,14 @@ export function resumer(pistes, sons, duree, parSeconde) {
   for (const p of pistes) {
     if (p.muet) continue;
     for (const m of p.morceaux) {
-      const pics = sons.get(m.son)?.pics;
-      if (!pics) continue;
+      const son = sons.get(m.son);
+      if (!son) continue;
       const debut = debutDe(p, m);
       for (let i = 0; i < BARRES; i++) {
         const t0 = Math.max(i / BARRES * duree, debut), t1 = Math.min((i + 1) / BARRES * duree, debut + m.duree);
         if (t1 <= t0) continue;
         let s = 0, n = 0;
-        for (let j = Math.floor((t0 - debut + m.decalage) * parSeconde), f = (t1 - debut + m.decalage) * parSeconde; j < f && j < pics.length; j++, n++) s += pics[j];
+        for (let j = Math.floor((t0 - debut + m.decalage) * parSeconde), f = (t1 - debut + m.decalage) * parSeconde; j < f && (son.boucle || j < son.pics.length); j++, n++) s += pic(son, j);
         if (n) b[i] = Math.max(b[i], s / n * force(p));
       }
     }
