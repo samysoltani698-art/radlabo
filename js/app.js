@@ -5,6 +5,8 @@ import * as micro from './micro.js';
 import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { FORMATS, exporter } from './export.js';
+import { NOTES } from './autotune.js';
+import { tonaliteDuNom } from './tonalite.js';
 import { trouverTempo } from './tempo.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
@@ -38,12 +40,12 @@ function dire(texte, duree = 3500, action) { // action : [mot, fonction] ajoute 
 }
 function ouvrirPanneau(titre) {
   $('panneau-titre').textContent = titre;
-  $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK'; boucler = false; grilleVue = null;
+  $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK'; boucler = false; grilleVue = null; finComparer();
   if (!$('panneau').open) $('panneau').showModal();
   return $('panneau-corps');
 }
 $('fermer').onclick = () => $('panneau').close();
-$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; boucler = false; grilleVue = null; });
+$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; boucler = false; grilleVue = null; finComparer(); });
 $('panneau').onclick = e => { if (e.target === $('panneau')) $('panneau').close(); };
 
 /* ---------- projet ---------- */
@@ -54,7 +56,7 @@ const horloge = s => { const t = s + .01; return Math.floor(t / 60) + ':' + Stri
 
 /* ---------- annuler / rétablir ---------- */
 const HISTOIRE_MAX = 60;
-const photo = () => JSON.stringify({ pistes: projet.pistes, tempo: projet.tempo, premier: projet.premier });
+const photo = () => JSON.stringify({ pistes: projet.pistes, tempo: projet.tempo, premier: projet.premier, cle: projet.cle });
 let passe = [], futur = [], present = photo();
 // À appeler après chaque changement des pistes : retient l'état d'avant et sauvegarde.
 function valider() {
@@ -77,9 +79,9 @@ async function remonter(de, vers) {
   const jouait = moteur.joue(), t = moteur.ou();
   moteur.arreter();
   vers.push(present); present = de.pop();
-  Object.assign(projet, { tempo: undefined, premier: undefined }, JSON.parse(present)); reglerMetro();
+  Object.assign(projet, { tempo: undefined, premier: undefined, cle: undefined }, JSON.parse(present)); reglerMetro();
   occupe = true;
-  try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); } finally { occupe = false; }
+  try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); await accorderTout(projet); } finally { occupe = false; }
   moteur.allerA(Math.min(t, duree()));
   afficher(); sauverVite();
   if (jouait && duree()) lire();
@@ -244,6 +246,7 @@ async function ouvrir(id) {
   }
   if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
   p.texte ||= '';
+  await accorderTout(p);
   occupe = false; accueil = false;
   changerDeProjet(p);
   if (!p.nom) sauverVite();
@@ -532,6 +535,7 @@ function reglageCalage(p, corps) {
     p.ajust = 0; r.value = 0; montrer(); redessiner(); valider();
     garder.hidden = false; garder.disabled = true; garder.textContent = 'C\'est noté';
   };
+  bouton(corps, 'Refaire la mesure avec les bips', '', () => panneauCalage(false));
 }
 
 /* ---------- affichage ---------- */
@@ -545,6 +549,9 @@ function afficher() {
   $('mots').readOnly = !!prise;
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
+  const uneVoix = projet.pistes.some(p => p.genre === 'voix'); // le calage reste dans les réglages de la voix
+  $('accorder').hidden = !uneVoix; $('calage').hidden = uneVoix;
+  $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide);
   $('accueil').hidden = !vide; $('studio').hidden = vide; $('transport').hidden = vide;
   $('ajout').hidden = projet.pistes.length >= PISTES_MAX;
@@ -880,20 +887,186 @@ function montrerPas(t) { // allume la case en train de jouer
   if (pas >= 0) grille.children[pas]?.classList.add('ici');
 }
 
+/* ---------- autotune ---------- */
+let ouvrier = null, demandes = new Map(), numero = 0;
+function demander(action, donnees, transferts = []) {
+  if (!ouvrier) {
+    ouvrier = new Worker(new URL('autotune.worker.js', import.meta.url), { type: 'module' });
+    ouvrier.onmessage = ({ data }) => { const d = demandes.get(data.n); demandes.delete(data.n); if (data.erreur) d?.[1](new Error(data.erreur)); else d?.[0](data.r); };
+    ouvrier.onerror = e => { for (const d of demandes.values()) d[1](new Error(e.message || 'autotune')); demandes.clear(); ouvrier = null; };
+  }
+  return new Promise((ok, non) => { const n = ++numero; demandes.set(n, [ok, non]); ouvrier.postMessage({ n, action, ...donnees }, transferts); });
+}
+const enTampon = (d, taux) => { const b = moteur.contexte().createBuffer(1, d.length, taux); b.copyToChannel(d, 0); return b; };
+const reglageDe = (p, cle) => ({ niveau: p.accord, note: 0, gamme: 'toutes', cents: 0, ...cle });
+
+// Prépare la version corrigée de chaque prise d'une piste ; l'originale reste à côté, intacte.
+async function accorder(p, cle) {
+  if (!p.accord) return;
+  const reglage = reglageDe(p, cle), signature = JSON.stringify(reglage);
+  for (const id of new Set(p.morceaux.map(m => m.son))) {
+    const son = sons.get(id);
+    if (!son || son.corrige?.signature === signature) continue;
+    const x = son.tampon.getChannelData(0).slice(), taux = son.tampon.sampleRate;
+    const y = await demander('corriger', { son: id, x, taux, reglage }, [x.buffer]);
+    son.corrige = { signature, tampon: enTampon(y, taux) };
+  }
+}
+async function accorderTout(pr) {
+  try { for (const p of pr.pistes) await accorder(p, pr.cle); }
+  catch (e) { console.warn(e); dire('L\'autotune n\'a pas pu se préparer.', 5000); }
+}
+// Applique un changement de niveau ou de tonalité, même en pleine lecture. Le dernier choix gagne.
+let tourAccord = 0;
+async function rafraichirAccord() {
+  const moi = ++tourAccord, pr = projet;
+  await accorderTout(pr);
+  if (moi !== tourAccord || pr !== projet) return false;
+  for (const p of pr.pistes) if (p.genre === 'voix') moteur.remplacer(p, sons);
+  valider(); afficher();
+  return true;
+}
+let compare = false;
+function finComparer() {
+  moteur.jouerApart(null);
+  if (!compare) return;
+  compare = false; comparerVoix(false);
+}
+function comparerVoix(avant) { moteur.comparer(avant); for (const p of projet.pistes) if (p.accord) moteur.remplacer(p, sons); }
+
+const nomCle = c => (!c || c.gamme === 'toutes' ? 'Toutes les notes' : `${NOTES[c.note]} ${c.gamme}`);
+// Cherche la tonalité : dans le nom de la prod, puis en l'écoutant.
+async function chercherCle() {
+  const p = prod();
+  if (!p) return null;
+  const t = sons.get(p.morceaux[0].son).tampon, x = t.getChannelData(0).slice();
+  if (t.numberOfChannels > 1) { const d = t.getChannelData(1); for (let i = 0; i < x.length; i++) x[i] = (x[i] + d[i]) / 2; }
+  const r = await demander('tonalite', { x, taux: t.sampleRate }, [x.buffer]), ecrite = tonaliteDuNom(p.nom);
+  if (!r && !ecrite) return null;
+  const cents = r?.cents || 0, choix = (r?.choix || []).map(c => ({ note: c.note, gamme: c.gamme, cents })), groupe = c => (c.note + (c.gamme === 'mineur' ? 3 : 0)) % 12;
+  if (ecrite) choix.unshift({ ...ecrite, cents });
+  return { ecrite: !!ecrite, sur: !!ecrite || r.sur, choix: choix.filter((c, i) => choix.findIndex(d => groupe(d) === groupe(c)) === i).slice(0, 3) };
+}
+
+const NOMS_NIVEAUX = [['', 'Désactivé', 'Ta voix telle quelle'], ['leger', 'Léger', 'Discret, naturel'], ['moyen', 'Moyen', 'Ça s\'entend'], ['fort', 'Fort', 'Effet robot']];
+function reglageAccord(p, corps) {
+  const g = document.createElement('div'); g.className = 'niveaux';
+  const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
+  corps.prepend(g);
+  const ab = document.createElement('div'); ab.className = 'onglets';
+  ab.innerHTML = '<button>Avant</button><button>Après</button>';
+  corps.append(ab);
+  const montrer = () => {
+    [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', (p.accord || '') === NOMS_NIVEAUX[i][0]));
+    ab.hidden = !p.accord;
+    [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', compare === (i === 0)));
+    cle.querySelector('b').textContent = nomCle(projet.cle);
+  };
+  [...ab.children].forEach((b, i) => { b.onclick = () => { compare = i === 0; comparerVoix(compare); montrer(); if (!moteur.joue()) lire(); }; });
+  const choisir = async n => {
+    if (n === (p.accord || '')) return;
+    if (n) p.accord = n; else delete p.accord;
+    if (compare) finComparer();
+    montrer();
+    etat.textContent = n ? 'Je règle ta voix…' : '';
+    let info = '';
+    if (n && !projet.cle) {
+      const pr = projet; let r = null;
+      try { r = await chercherCle(); } catch (e) { console.warn(e); }
+      if (pr !== projet) return;
+      if (!pr.cle) {
+        pr.cle = r ? r.choix[0] : { note: 0, gamme: 'toutes', cents: 0 };
+        info = !r ? 'Sans prod, je corrige vers la note la plus proche.' : r.ecrite ? `Ta prod est en ${nomCle(pr.cle)}, c'est écrit dans son nom.` : `Je pense que ta prod est en ${nomCle(pr.cle)}. ${r.sur ? 'Écoute pour vérifier.' : 'Pas certain : essaie aussi les autres propositions.'}`;
+      }
+    }
+    if (await rafraichirAccord()) { etat.textContent = info; montrer(); }
+  };
+  for (const [n, nom, detail] of NOMS_NIVEAUX) {
+    const b = document.createElement('button'); b.innerHTML = `<b>${nom}</b>${detail}`; b.onclick = () => choisir(n);
+    g.append(b);
+  }
+  const cle = document.createElement('button'); cle.className = 'pilule grand cle'; cle.innerHTML = '<span>Tonalité</span><b></b>'; cle.onclick = () => panneauCle(p);
+  corps.append(cle);
+  bouton(corps, 'Apprendre à l\'utiliser', '', () => tutoriel(p));
+  montrer();
+}
+
+function panneauCle(p, trouve) {
+  const corps = ouvrirPanneau('Tonalité'); $('ecouter').hidden = false; $('fermer').textContent = 'Fermer';
+  const boutons = [], c = () => projet.cle || { note: 9, gamme: 'toutes', cents: 0 };
+  const sonner = () => { if (c().gamme === 'toutes') return; moteur.reveiller().then(() => { const b = 57 + (c().note + 3) % 12 + (c().cents || 0) / 100; moteur.accord([b, b + (c().gamme === 'mineur' ? 3 : 4), b + 7, b + 12]); }); };
+  const montrer = () => { for (const [b, f] of boutons) b.setAttribute('aria-pressed', f()); };
+  const mettre = async n => { projet.cle = { ...c(), ...n }; montrer(); sonner(); await rafraichirAccord(); };
+  const grille = (classe, liste) => { const g = document.createElement('div'); g.className = 'styles ' + classe; for (const [nom, f, choix] of liste) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => mettre(choix); boutons.push([b, f]); g.append(b); } corps.append(g); };
+  if (trouve) {
+    texte(corps, trouve.ecrite ? 'La première est écrite dans le nom de ta prod.' : 'Mes 3 propositions, de la plus à la moins probable. L\'accord doit se fondre dans ta prod.');
+    grille('', trouve.choix.map(x => [nomCle(x), () => c().note === x.note && c().gamme === x.gamme, x]));
+  } else if (prod()) {
+    const t = bouton(corps, 'Trouver avec ma prod', 'or', async () => {
+      t.textContent = 'J\'écoute ta prod…'; t.disabled = true;
+      let r = null; try { r = await chercherCle(); } catch (e) { console.warn(e); }
+      if (!t.isConnected) return;
+      if (!r) { t.textContent = 'Trouver avec ma prod'; t.disabled = false; return dire('Pas trouvé. Choisis « Toutes ».', 5000); }
+      panneauCle(p, r); $('panneau-corps').querySelector('.styles button').click(); if (!moteur.joue()) lire();
+    });
+  }
+  grille('', [['mineur', 'Mineur'], ['majeur', 'Majeur'], ['toutes', 'Toutes']].map(([g, nom]) => [nom, () => c().gamme === g, { gamme: g }]));
+  grille('notes', NOTES.map((nom, i) => [nom, () => c().note === i && c().gamme !== 'toutes', { note: i }]));
+  for (const [b] of boutons.slice(-12)) { const f = b.onclick; b.onclick = () => { if (c().gamme === 'toutes') projet.cle = { ...c(), gamme: 'mineur' }; f(); }; }
+  texte(corps, 'Mineur : plutôt triste ou sombre, fréquent en rap. Majeur : plutôt joyeux. « Toutes » : si tu ne sais pas.');
+  bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
+  montrer();
+}
+
+const LECONS = [
+  ['C\'est quoi ?', 'L\'autotune pousse chaque note que tu chantes vers la bonne note la plus proche. Écoute la même voix, qui chante un peu faux :', 'exemples'],
+  ['Quel niveau ?', '<b>Léger</b> · pop, R&amp;B, boom bap chanté.<br><b>Moyen</b> · R&amp;B moderne, rap mélodique.<br><b>Fort</b> · trap et drill mélodiques.<br><b>Désactivé</b> · rap parlé : sans mélodie, l\'autotune n\'apporte rien.'],
+  ['Trouver la tonalité', 'La tonalité, c\'est la famille de notes de ta prod.<br><b>1.</b> Regarde son nom : « Am » veut dire La mineur.<br><span class="lettres">A La · B Si · C Do · D Ré · E Mi · F Fa · G Sol</span><b>2.</b> Sinon, touche <b>Tonalité</b>, puis <b>Trouver avec ma prod</b>.<br><b>3.</b> Essaie les propositions et garde celle où ta voix sonne juste.'],
+  ['Les erreurs à éviter', '<b>Enregistrer sans écouteurs :</b> le micro capte la prod et l\'autotune se trompe.<br><b>La mauvaise tonalité :</b> ta voix sonnera plus fausse qu\'avant.<br><b>Chanter loin de la note :</b> il choisira la note d\'à côté. Vise juste, il finit le travail.<br><b>Trop de réverb :</b> règle l\'autotune d\'abord, la réverb après.'],
+  ['À toi', '<b>1.</b> Chante une phrase, un écouteur à l\'oreille.<br><b>2.</b> Choisis <b>Moyen</b>.<br><b>3.</b> Compare avec <b>Avant</b> et <b>Après</b>.<br><b>4.</b> Ça sonne faux ? Change la tonalité.<br>Ta prise d\'origine n\'est jamais modifiée.'],
+];
+function tutoriel(p, n = 0) {
+  if (moteur.joue()) pause();
+  const [titre, html, quoi] = LECONS[n], corps = ouvrirPanneau(titre); $('fermer').textContent = 'Fermer';
+  const t = texte(corps, html); t.className = 'lecon';
+  if (quoi) {
+    const g = document.createElement('div'); g.className = 'styles exemples';
+    for (const [niveau, nom] of [['', 'Sans'], ...NOMS_NIVEAUX.slice(1)]) {
+      const b = document.createElement('button'); b.textContent = nom;
+      b.onclick = async () => {
+        for (const x of g.children) x.setAttribute('aria-pressed', x === b);
+        try {
+          await moteur.reveiller();
+          const taux = moteur.contexte().sampleRate, y = await demander('exemple', { taux, niveau });
+          if (b.isConnected && b.getAttribute('aria-pressed') === 'true') moteur.jouerApart(enTampon(y, taux));
+        } catch (e) { console.warn(e); dire('L\'exemple n\'a pas pu se lancer.', 4000); }
+      };
+      g.append(b);
+    }
+    corps.append(g);
+  }
+  const pts = document.createElement('div'); pts.className = 'points petits'; pts.innerHTML = LECONS.map((_, i) => `<i${i === n ? ' class="vu"' : ''}></i>`).join('');
+  corps.append(pts);
+  const a = document.createElement('div'); a.className = 'actions'; a.innerHTML = '<button class="pilule">Retour</button><button class="pilule or"></button>'; corps.append(a);
+  const [retour, suite] = a.children, fin = n === LECONS.length - 1;
+  suite.textContent = fin ? 'Essayer' : 'Suivant';
+  retour.onclick = () => (n ? tutoriel(p, n - 1) : reglages(p, 'accord')); suite.onclick = () => (fin ? reglages(p, 'accord') : tutoriel(p, n + 1));
+}
+
 /* ---------- réglages d'une piste ---------- */
-const ONGLETS = { rythme: 'Rythme', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
+const ONGLETS = { rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
   const beat = p.genre === 'batterie';
-  if ((choix === 'calage' && !voix) || (choix === 'rythme' && !beat)) choix = 'volume';
+  if (((choix === 'calage' || choix === 'accord') && !voix) || (choix === 'rythme' && !beat)) choix = 'volume';
   boucler = choix === 'rythme';
   onglet = choix;
   $('ecouter').hidden = false;
   const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
   for (const [cle, nom] of Object.entries(ONGLETS)) {
-    if ((cle === 'calage' && !voix) || (cle === 'rythme' && !beat)) continue;
+    if (((cle === 'calage' || cle === 'accord') && !voix) || (cle === 'rythme' && !beat)) continue;
     const b = document.createElement('button');
     b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
     b.onclick = () => reglages(p, cle);
@@ -901,7 +1074,7 @@ function reglages(p, choix = onglet) {
   }
   const page = document.createElement('div');
   corps.append(o, page);
-  ({ rythme: reglageRythme, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
+  ({ rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
 }
 
 function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
@@ -987,6 +1160,7 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classLi
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('depot'); importer(e.dataTransfer.files[0]); });
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
+$('accorder').onclick = () => { const v = projet.pistes.filter(p => p.genre === 'voix'); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
 $('calage').onclick = () => panneauCalage(false);
 moteur.surInterruption(() => {
   if (prise) { finirPrise('Enregistrement arrêté par ton appareil. Ta prise est gardée.'); return; }

@@ -11,6 +11,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/tempo.js` : trouve le tempo et le premier temps d'une prod
 - `js/effets.js` : égaliseur, réverb, écho et styles tout prêts
 - `js/export.js`, `js/export.worker.js` : export en MP3 et WAV
+- `js/autotune.js`, `js/tonalite.js`, `js/autotune.worker.js` : hauteur de la voix, correction, tonalité de la prod
 - `js/voix.js` : le niveau de la voix
 - `js/timeline.js`, `js/montage.js` : la timeline, puis les règles pour couper, déplacer et effacer
 - `js/cadran.js` : le cadran circulaire
@@ -18,7 +19,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs` et `etape6.mjs` (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs` et `etape7.mjs` (Playwright et ffmpeg requis)
 2. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
 Polices Chakra Petch et Hanken Grotesk, sous licence libre OFL (voir `fonts/`).

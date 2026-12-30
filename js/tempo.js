@@ -33,7 +33,7 @@ export function trouverTempo(tampon, autour) {
   const s = tout.map((v, i) => v + graves[i]), total = s.reduce((a, b) => a + b, 0), court = Math.min(n, PAR_S * 60);
   if (!total) return null;
   const note = (b, m) => (force(s, b, m) + 1.1 * force(s, b * 2, m) + .8 * force(s, b * 4, m)) * (autour ? 1 : Math.exp(-.5 * (Math.log2(b / 108) / .75) ** 2));
-  const de = autour ? autour * .95 : 62, a = autour ? autour * 1.05 : 172;
+  const de = autour ? autour * .91 : 62, a = autour ? autour * 1.09 : 172;
   let mieux = 0, bpm = 0;
   for (let b = de; b <= a; b += .25) { const v = note(b, court); if (v > mieux) { mieux = v; bpm = b; } }
   const centre = bpm; mieux = 0;

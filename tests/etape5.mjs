@@ -25,7 +25,7 @@ const res = await p.evaluate(async () => {
     const prod = await faireProd(s, b, dec, 60, v), t0 = performance.now(), x = trouverTempo(prod), ms = performance.now() - t0;
     const k = Math.log2(x.bpm / b), temps = 60 / x.bpm, dphase = ((x.premier - dec) / temps % 1 + 1.5) % 1 - .5;
     const mesure = 4 * temps, dm = Math.round((((x.premier - dec) % mesure + mesure) % mesure) / temps) % 4;
-    r.push({ s, b, bpm: x.bpm, octave: Math.round(k), juste: Math.abs(k - Math.round(k)) < .0003, decalMs: Math.round(dphase * temps * 1000), temps1: dm, sur: x.sur, ms: Math.round(ms), tape: trouverTempo(prod, b * 1.02).bpm });
+    r.push({ s, b, bpm: x.bpm, octave: Math.round(k), juste: Math.abs(k - Math.round(k)) < .0003, decalMs: Math.round(dphase * temps * 1000), temps1: dm, sur: x.sur, ms: Math.round(ms), tape: trouverTempo(prod, b * 1.06).bpm });
   }
   return r;
 });
@@ -57,7 +57,9 @@ await p.tap('#beat'); await p.click('.styles >> text=Trap'); await p.waitForTime
 /* changer le tempo */
 await p.tap('#tempo'); await p.waitForTimeout(250); await vue('e5-tempo'); await p.click('.bpm button >> nth=1'); await p.waitForTimeout(300); pr = await projet(); assert.equal(pr.tempo, 91); pres(pr.pistes[1].morceaux[0].debut + pr.pistes[1].morceaux[0].duree, 24, .01);
 await p.click('text=Trouver le tempo'); await p.waitForSelector('text=Trouvé.'); assert.equal((await projet()).tempo, 90);
-for (let i = 0; i < 7; i++) { await p.click('#panneau-corps button:has-text("Taper"), #panneau-corps button:has-text("Continue")'); await p.waitForTimeout(655); } await p.waitForTimeout(900); assert.equal((await projet()).tempo, 90); ok('tempo : plus/moins, trouver, taper en rythme');
+// une personne qui tape 6 % trop lentement
+await p.evaluate(async () => { const b = [...document.querySelectorAll('#panneau-corps button')].find(x => x.textContent.startsWith('Taper')), t0 = performance.now(); for (let i = 0; i < 7; i++) { while (performance.now() < t0 + i * 707) await new Promise(r => setTimeout(r, 2)); b.click(); } });
+await p.waitForTimeout(1300); assert.equal((await projet()).tempo, 90); ok('tempo : plus/moins, trouver, taper en rythme');
 /* métronome : pile sur les temps, en direct et sans la prod */
 await p.click('text=Activer le métronome'); await p.click('#fermer'); assert(await p.locator('#tempo.actif').count());
 for (const i of [0, 1]) { await p.locator('.piste > button').nth(i).tap(); await p.getByRole('tab', { name: 'Volume' }).click(); await p.click('text=Rendre muette'); await p.click('#fermer'); }

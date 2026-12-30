@@ -80,6 +80,23 @@ export const sortieDirecte = () => contexte() && sortie;
 // Retard annoncé par le navigateur, utilisé tant que le calage n'a pas été mesuré.
 export const retardEstime = () => (ac.outputLatency || .02) + (ac.baseLatency || .01) + .02;
 
+// Un son court, joué par-dessus le reste (exemples, accords). Le suivant coupe le précédent.
+let apart = null;
+export function jouerApart(tampon) {
+  try { apart?.stop(); } catch {}
+  apart = null;
+  if (!tampon) return;
+  apart = ac.createBufferSource(); apart.buffer = tampon; apart.connect(sortie); apart.start();
+}
+export function accord(notes) { // notes MIDI, jouées comme un petit arpège qui reste
+  const t = ac.sampleRate, b = ac.createBuffer(1, t * 2.2, t), d = b.getChannelData(0);
+  notes.forEach((m, k) => {
+    const w = 2 * Math.PI * 440 * 2 ** ((m - 69) / 12) / t, de = Math.round(k * .13 * t);
+    for (let i = 0; i < d.length - de; i++) { const s = i / t; d[de + i] += .13 * Math.min(1, s * 200) * Math.exp(-s * 1.8) * Math.min(1, (d.length - de - i) / 2000) * (Math.sin(w * i) + .4 * Math.sin(2 * w * i) + .15 * Math.sin(3 * w * i)); }
+  });
+  jouerApart(b);
+}
+
 export function clic(quand, aigu) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.value = aigu ? 1500 : 1000;
@@ -93,13 +110,18 @@ export const force = p => p.volume;
 export const debutDe = (p, m) => m.debut - (p.ajust || 0);
 const gainDe = p => (p.muet ? 0 : force(p));
 
+// Autotune : la version corrigée est rangée à côté de l'originale. « avant » fait réentendre l'originale.
+let avant = false;
+export function comparer(oui) { avant = oui; }
+const tamponDe = (p, son) => (p.accord && !avant && son.corrige?.tampon) || son.tampon;
+
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
 function lancer(p, g, sons, depuis, quand, c = ac) {
   for (const m of souder(p.morceaux)) {
     const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
     if (!son || fin <= depuis) continue;
     const saut = Math.max(0, depuis - debut), s = c.createBufferSource();
-    s.buffer = son.tampon;
+    s.buffer = tamponDe(p, son);
     // Fondu de 3 ms aux coupes, pour éviter les « clics ».
     const f = c.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
     if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
