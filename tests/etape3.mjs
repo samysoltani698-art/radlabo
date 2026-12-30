@@ -23,7 +23,7 @@ const p = await c.newPage(), cdp = await c.newCDPSession(p);
 p.on('pageerror', e => erreurs.push(e.stack)); p.on('console', m => m.type() === 'error' && erreurs.push(m.text()));
 await p.goto(url); await p.waitForTimeout(300);
 const vue = n => p.screenshot({ path: join(vues, n + '.png') });
-const projet = async () => { await p.waitForTimeout(420); return p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction('projets').objectStore('projets').get('courant'); k.onsuccess = () => r(k.result.pistes); }; })); };
+const projet = async () => { await p.waitForTimeout(420); return p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction('projets').objectStore('projets').get(localStorage.getItem('radlabo-ouvert')); k.onsuccess = () => r(k.result.pistes); }; })); };
 const forme = async (i = 0) => (await projet())[i]?.morceaux.map(m => [m.debut, m.duree]);
 const nb = () => p.locator('.piste').count();
 const importer = async n => { const x = await nb(); await p.locator('.import').last().setInputFiles(fic(n)); await p.waitForFunction(x => document.querySelectorAll('.piste').length > x, x); };

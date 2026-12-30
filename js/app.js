@@ -2,6 +2,7 @@
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
+import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
 import * as montage from './montage.js';
@@ -12,7 +13,9 @@ const $ = id => document.getElementById(id);
 const PISTES_MAX = 8;
 const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-let projet = { id: 'courant', version: 1, nom: 'Mon son', texte: '', pistes: [] };
+const projetNeuf = () => ({ id: nouvelId(), version: 1, nom: '', texte: '', pistes: [] });
+let projet = projetNeuf();
+let accueil = true; // sur la page d'accueil, ou dans un projet
 const sons = new Map(); // id -> { tampon, pics }
 let barres = null, occupe = false, reprendre = false, dernierDessin = '';
 let vueTexte = false;
@@ -31,11 +34,12 @@ function dire(texte, duree = 3500, action) { // action : [mot, fonction] ajoute 
 }
 function ouvrirPanneau(titre) {
   $('panneau-titre').textContent = titre;
-  $('panneau-corps').textContent = '';
+  $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK';
   if (!$('panneau').open) $('panneau').showModal();
   return $('panneau-corps');
 }
 $('fermer').onclick = () => $('panneau').close();
+$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; });
 $('panneau').onclick = e => { if (e.target === $('panneau')) $('panneau').close(); };
 
 /* ---------- projet ---------- */
@@ -77,7 +81,13 @@ let attente = null;
 function sauver() { clearTimeout(attente); attente = setTimeout(sauverVite, 300); }
 async function sauverVite() {
   clearTimeout(attente); attente = null;
-  try { await stockage.ecrire('projets', projet); return true; }
+  const pr = projet;
+  try {
+    if (!pr.pistes.length && !pr.texte) { await stockage.effacer('projets', pr.id); return true; } // projet vide : rien à garder
+    if (!pr.nom) { pr.nom = await nommer(pr); montrerNom(); }
+    pr.modifie = Date.now();
+    await stockage.ecrire('projets', pr); return true;
+  }
   catch { dire('Sauvegarde impossible : ton appareil manque peut-être de place.', 6000); return false; }
 }
 const aGarder = () => attente !== null; // un changement n'est pas encore écrit
@@ -103,9 +113,10 @@ async function importer(fichier) {
     try { await stockage.ecrire('sons', { id: idSon, type: fichier.type, octets }); } catch { garde = false; }
     sons.set(idSon, { tampon, pics: moteur.calculerPics(tampon) });
     projet.pistes.push({
-      id: nouvelId(), genre: 'prod', nom: fichier.name.replace(/\.[^.]+$/, '') || 'Prod', volume: .8, muet: false,
+      id: nouvelId(), genre: 'prod', nom: fichier.name.replace(/\.[^.]+$/, '').replace(/[_\s]+/g, ' ').trim() || 'Prod', volume: .8, muet: false,
       morceaux: [{ id: nouvelId(), son: idSon, debut: 0, decalage: 0, duree: tampon.duration }],
     });
+    accueil = false;
     moteur.allerA(0); timeline.remettreAZero();
     valider(); afficher();
     if (!garde) return dire('Prod chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
@@ -114,32 +125,127 @@ async function importer(fichier) {
   } finally { occupe = false; document.body.classList.remove('occupe'); }
 }
 
-async function rouvrir() {
+/* ---------- projets ---------- */
+// Nom automatique : celui de la prod, sinon le début du texte, sinon la date.
+async function nommer(pr) {
+  const prod = pr.pistes.find(p => p.genre === 'prod')?.nom.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  const mots = pr.pistes.length ? '' : pr.texte.trim().split('\n')[0].trim();
+  let base = prod || mots || 'Son du ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  if (base.length > 40) base = base.slice(0, 39).trim() + '…';
+  const pris = new Set((await stockage.lister('projets')).filter(x => x.id !== pr.id).map(x => x.nom));
+  let nom = base;
+  for (let n = 2; pris.has(nom); n++) nom = `${base} (${n})`;
+  return nom;
+}
+function montrerNom() { $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
+
+function changerDeProjet(pr) {
+  projet = pr; present = JSON.stringify(pr.pistes); passe = []; futur = [];
+  vueTexte = false; $('mots').value = pr.texte || '';
+  moteur.allerA(0); timeline.remettreAZero();
+}
+async function allerAccueil() {
+  if (accueil) return scrollTo(0, 0);
+  if (occupe) return;
+  pause();
+  if (!await sauverVite()) return; // le message d'erreur est déjà affiché : on ne ferme pas un projet non sauvegardé
+  const nom = projet.pistes.length || projet.texte ? projet.nom : '';
+  sons.clear(); accueil = true; changerDeProjet(projetNeuf());
+  $('message').classList.remove('vu');
+  afficher(); scrollTo(0, 0);
+  if (nom) dire(`« ${nom} » est sauvegardé.`, 2500);
+}
+async function listerProjets() {
+  let liste = [];
+  try { liste = await stockage.lister('projets'); } catch {}
+  if (!accueil) return;
+  liste = liste.filter(p => p.pistes.length || p.texte).sort((a, b) => (b.modifie || 0) - (a.modifie || 0));
+  document.body.classList.toggle('avec-projets', liste.length > 0);
+  $('projets').textContent = '';
+  if (!liste.length) return;
+  const h = document.createElement('h2'); h.textContent = 'Mes projets'; $('projets').append(h);
+  for (const p of liste) {
+    const d = document.createElement('div'), long = Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
+    d.className = 'projet';
+    d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
+    d.querySelector('b').textContent = p.nom;
+    d.querySelector('small').textContent = (long ? horloge(long) : 'Texte') + (p.modifie ? ' · ' + quand(p.modifie) : '');
+    d.querySelector('.ouvrir').onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); ouvrir(p.id); } };
+    d.querySelector('.plus').setAttribute('aria-label', 'Options de ' + p.nom);
+    d.querySelector('.plus').onclick = () => optionsProjet(p);
+    $('projets').append(d);
+  }
+}
+function quand(t) {
+  const jour = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((jour(Date.now()) - jour(t)) / 864e5);
+  return n <= 0 ? 'aujourd\'hui' : n === 1 ? 'hier' : new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+}
+function optionsProjet(p) {
+  if (occupe) return;
+  const corps = ouvrirPanneau(p.nom);
+  bouton(corps, 'Renommer', '', () => renommer(p));
+  const s = bouton(corps, 'Supprimer', 'danger', async () => {
+    if (!s.classList.contains('sur')) { s.classList.add('sur'); s.textContent = 'Supprimer pour toujours ?'; return; }
+    try { await stockage.effacer('projets', p.id); } catch { return dire('Suppression impossible. Réessaie.'); }
+    $('panneau').close(); listerProjets(); menage();
+    dire('Projet supprimé.', 2500);
+  });
+}
+function renommer(p) {
+  if (occupe) return;
+  const corps = ouvrirPanneau('Nom du projet'), i = document.createElement('input');
+  i.type = 'text'; i.value = p.nom; i.maxLength = 60; i.setAttribute('aria-label', 'Nom du projet'); i.enterKeyHint = 'done';
+  $('fermer').textContent = 'Annuler';
+  corps.append(i);
+  const garder = async () => {
+    const nom = i.value.trim();
+    if (!nom) return i.focus();
+    p.nom = nom; $('panneau').close();
+    if (p === projet) { montrerNom(); sauverVite(); return; }
+    try { await stockage.ecrire('projets', p); } catch { dire('Sauvegarde impossible.'); }
+    listerProjets();
+  };
+  i.onkeydown = e => { if (e.key === 'Enter') garder(); };
+  bouton(corps, 'Enregistrer', 'or', garder);
+  i.focus(); i.select();
+}
+
+async function ouvrir(id) {
   let p;
-  try { p = await stockage.lire('projets', projet.id); }
+  try { p = await stockage.lire('projets', id); }
   catch { return dire('Ce navigateur bloque la sauvegarde. Évite la navigation privée.', 6000); }
-  if (p?.texte && !projet.texte) { projet.texte = p.texte; $('mots').value = p.texte; }
-  if (!p?.pistes.length) { await recuperer(); return menage(); }
+  if (!p || occupe) return;
   occupe = true;
   dire('Ouverture de ton projet…', 0);
   let perdus = 0;
-  for (const id of new Set(p.pistes.flatMap(x => x.morceaux.map(m => m.son)))) {
+  sons.clear();
+  for (const idSon of new Set(p.pistes.flatMap(x => x.morceaux.map(m => m.son)))) {
     try {
-      const s = await stockage.lire('sons', id), tampon = await moteur.decoder(s.octets);
-      const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === id));
+      const s = await stockage.lire('sons', idSon), tampon = await moteur.decoder(s.octets);
+      const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
       // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
-      if (v && !v.plage) { const m = v.morceaux.find(x => x.son === id); v.plage = [m.decalage, m.duree]; }
-      sons.set(id, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...v.plage).son : { tampon, pics: moteur.calculerPics(tampon) });
+      if (v && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
+      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...v.plage).son : { tampon, pics: moteur.calculerPics(tampon) });
     } catch { perdus++; }
   }
-  p.texte = projet.texte || '';
-  projet = p; present = JSON.stringify(p.pistes); occupe = false;
-  afficher();
+  if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
+  p.texte ||= '';
+  occupe = false; accueil = false;
+  changerDeProjet(p);
+  if (!p.nom) sauverVite();
+  afficher(); scrollTo(0, 0);
   if (perdus) dire('Un son du projet n\'a pas pu être relu.', 6000); else dire('Projet retrouvé.', 1800);
-  await recuperer();
-  menage();
 }
 const menage = () => stockage.nettoyer(sons.keys()).catch(() => {});
+
+// Au lancement : on revient dans le dernier projet ouvert, ou à l'accueil si on l'avait quitté.
+async function demarrer(dernier) {
+  try { dernier = (await stockage.lirePrises())[0]?.projet || dernier; } catch {}
+  if (dernier) await ouvrir(dernier);
+  await recuperer(dernier);
+  document.body.classList.remove('ouverture');
+  menage();
+}
 
 /* ---------- lecture ---------- */
 async function lire() {
@@ -154,8 +260,8 @@ function pause() { moteur.arreter(); etatLecture(); }
 const basculer = () => (moteur.joue() ? pause() : lire());
 function etatLecture() {
   const j = moteur.joue();
-  $('lecture').querySelector('use').setAttribute('href', j ? '#i-pause' : '#i-play');
-  for (const b of [$('lecture'), $('centre')]) b.setAttribute('aria-label', j ? 'Pause' : 'Lecture');
+  for (const b of [$('lecture'), $('ecouter')]) b.querySelector('use').setAttribute('href', j ? '#i-pause' : '#i-play');
+  for (const b of [$('lecture'), $('centre'), $('ecouter')]) b.setAttribute('aria-label', j ? 'Pause' : 'Lecture');
 }
 function deplacer(t) { // pendant un glissement : on coupe, puis on reprend au relâchement
   if (occupe) return;
@@ -194,10 +300,10 @@ async function commencer() {
   const total = duree(), depuis = moteur.ou() >= total - .05 ? 0 : moteur.ou();
   const n = projet.pistes.filter(p => p.genre === 'voix').length + 1;
   const p = prise = {
-    id: nouvelId(), etat: 'prepare', depuis, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
+    id: nouvelId(), etat: 'prepare', depuis, deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
     piste: { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
   };
-  occupe = true; timeline.choisir(null);
+  occupe = true; accueil = false; timeline.choisir(null);
   document.body.classList.add('prise', 'decompte');
   $('message').classList.remove('vu');
   $('rec').setAttribute('aria-label', 'Arrêter l\'enregistrement');
@@ -243,7 +349,7 @@ function copieDeSecours(p) {
   const n = p.ecrits, blocs = p.micro.blocs.slice(n);
   p.ecrits += blocs.length;
   p.sauvegardes.push(stockage.ecrire('sons', {
-    id: `prise-${p.id}-${String(n).padStart(6, '0')}`, taux: p.micro.taux, nom: p.piste.nom,
+    id: `prise-${p.id}-${String(n).padStart(6, '0')}`, projet: projet.id, taux: p.micro.taux, nom: p.piste.nom,
     debut: p.depuis, decalage: p.decalage, entiers: micro.enEntiers(micro.assembler(blocs)),
   }).catch(() => {}));
 }
@@ -259,6 +365,7 @@ function ranger(p) { // remet l'écran au repos
   garderEcran(false);
   moteur.arreter(); moteur.allerA(p.depuis);
   prise = null; occupe = false; dernierTotal = 0;
+  if (p.deAccueil && !projet.pistes.length) accueil = true;
   document.body.classList.remove('prise', 'decompte');
   $('rec').setAttribute('aria-label', 'Enregistrer');
   afficher();
@@ -311,22 +418,23 @@ async function ajouterVoix(piste, tout, taux, debut, decalage, long) {
 }
 
 // Après un plantage ou une fermeture en pleine prise, on retrouve ce qui avait été écrit.
-async function recuperer() {
+async function recuperer(idProjet) {
   try {
     const bouts = await stockage.lirePrises();
     if (!bouts.length || prise) return;
+    if (accueil && idProjet) projet.id = idProjet; // première prise d'un projet jamais sauvegardé
     const id = bouts.at(-1).id.slice(0, -7), b = bouts.filter(x => x.id.startsWith(id)), { taux, debut, decalage, nom } = b[0];
     const tout = Float32Array.from(micro.assembler(b.map(x => x.entiers)), v => v / 32767), long = tout.length / taux - decalage;
     if (long < .3) return await stockage.effacerPrises();
     await ajouterVoix({ id: nouvelId(), genre: 'voix', nom: nom + ' (récupérée)', volume: 1, muet: false, ajust: 0 }, tout, taux, debut, decalage, long);
-    afficher();
+    accueil = false; afficher();
     dire('J\'ai récupéré ta dernière prise, interrompue.', 5000);
   } catch {}
 }
 
 /* ---------- texte à lire ---------- */
 const TAILLES = [18, 22, 27, 33];
-function montrerTexte(oui) { vueTexte = oui; afficher(); scrollTo(0, 0); }
+function montrerTexte(oui) { vueTexte = oui; accueil = false; afficher(); scrollTo(0, 0); }
 $('texte').onclick = () => montrerTexte(!vueTexte);
 $('mon-texte').onclick = () => montrerTexte(true);
 $('mots').oninput = () => { projet.texte = $('mots').value; sauver(); };
@@ -386,7 +494,7 @@ async function lancerCalage(premiereFois) {
 function reglageCalage(p, corps) {
   const l = document.createElement('div');
   l.innerHTML = '<label class="reglage" for="dec">Voix en retard ou en avance<output></output></label><input id="dec" type="range" min="-300" max="300" step="5"><div class="actions"><button class="pilule">Plus tôt</button><button class="pilule">Plus tard</button></div><button class="pilule grand" hidden>Garder pour les prochaines prises</button>';
-  corps.querySelector('.actions').before(l);
+  corps.append(l);
   const r = l.querySelector('input'), [tot, tard, garder] = l.querySelectorAll('button');
   const montrer = () => {
     const v = +r.value;
@@ -411,7 +519,9 @@ function reglageCalage(p, corps) {
 
 /* ---------- affichage ---------- */
 function afficher() {
-  const vide = !projet.pistes.length && !prise && !vueTexte;
+  const vide = accueil;
+  localStorage.setItem('radlabo-ouvert', accueil ? '' : projet.id);
+  montrerNom();
   document.body.classList.toggle('texte', vueTexte);
   $('cadran').hidden = vueTexte; $('paroles').hidden = !vueTexte;
   $('texte').setAttribute('aria-pressed', vueTexte);
@@ -433,6 +543,7 @@ function afficher() {
     $('pistes').append(d);
   }
   redessiner(); etatLecture(); etatEdition();
+  if (accueil) listerProjets();
 }
 function redessiner() {
   const total = longueur();
@@ -444,7 +555,7 @@ function image(temps) {
   requestAnimationFrame(image);
   const total = longueur();
   if (prise) suivrePrise(total);
-  if (!prise && total && moteur.joue() && moteur.ou() >= total) { moteur.arreter(); moteur.allerA(0); etatLecture(); }
+  if (!prise && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); }
   const t = Math.min(total, moteur.ou()), part = total ? t / total : 0;
   const cle = total && !prise ? `${t}|${moteur.joue()}|${innerWidth}|${innerHeight}` : temps;
   if (cle === dernierDessin) return; // rien n'a bougé : on économise la batterie
@@ -514,22 +625,68 @@ $('couper').onclick = couper; $('effacer').onclick = effacerMorceau;
 $('plus').onclick = () => timeline.zoomer(2); $('moins').onclick = () => timeline.zoomer(.5);
 
 /* ---------- réglages d'une piste ---------- */
-function reglages(p) {
+const ONGLETS = { volume: 'Volume', effets: 'Effets', calage: 'Calage' };
+let onglet = 'volume';
+function reglages(p, choix = onglet) {
   if (occupe) return;
-  const corps = ouvrirPanneau(p.nom), voix = p.genre === 'voix';
-  const maxi = voix ? 200 : 100;
-  corps.innerHTML = '<label class="reglage" for="vol">Volume<output></output></label><input id="vol" type="range" min="0" max="' + maxi + '"><div class="actions"><button class="pilule"></button><button class="pilule danger">Supprimer</button></div>';
-  const vol = corps.querySelector('input'), [muet, suppr] = corps.querySelectorAll('button');
+  const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
+  if (choix === 'calage' && !voix) choix = 'volume';
+  onglet = choix;
+  $('ecouter').hidden = false;
+  const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
+  for (const [cle, nom] of Object.entries(ONGLETS)) {
+    if (cle === 'calage' && !voix) continue;
+    const b = document.createElement('button');
+    b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
+    b.onclick = () => reglages(p, cle);
+    o.append(b);
+  }
+  const page = document.createElement('div');
+  corps.append(o, page);
+  ({ volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
+}
+
+function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
+  const d = document.createElement('div'); d.className = 'effet';
+  d.innerHTML = `<label class="reglage" for="${id}">${nom}<output></output></label><input id="${id}" type="range" min="${min}" max="${max}">`;
+  const r = d.querySelector('input'), montrer = () => { d.querySelector('output').textContent = dit(+r.value); r.style.setProperty('--v', (r.value - min) / (max - min) * 100 + '%'); };
+  r.value = valeur; montrer();
+  r.oninput = () => { montrer(); pendant(+r.value); };
+  r.onchange = apres;
+  corps.append(d);
+  return { d, placer: v => { r.value = v; montrer(); } };
+}
+
+function reglageEffets(p, corps) {
+  const grille = document.createElement('div'); grille.className = 'styles';
+  corps.append(grille);
+  const pc = v => v + ' %', db = v => (v > 0 ? '+' : '') + v, curseurs = {};
   const montrer = () => {
-    corps.querySelector('output').textContent = vol.value + ' %';
-    vol.style.setProperty('--v', vol.value / maxi * 100 + '%');
-    muet.textContent = p.muet ? 'Remettre le son' : 'Rendre muette';
+    const e = effetsDe(p), style = styleDe(p);
+    for (const b of grille.children) b.setAttribute('aria-pressed', b.textContent === style);
+    for (const [cle, c] of Object.entries(curseurs)) c.placer(e[cle]);
+    curseurs.vitesse.d.hidden = !e.echo;
   };
-  vol.value = Math.round(p.volume * 100); montrer();
-  vol.oninput = () => { p.volume = vol.value / 100; moteur.reglerGain(p); montrer(); };
-  vol.onchange = () => { redessiner(); valider(); };
-  muet.onclick = () => { p.muet = !p.muet; moteur.reglerGain(p); montrer(); afficher(); valider(); };
-  if (voix) reglageCalage(p, corps);
+  for (const [nom, s] of Object.entries(STYLES[voixOuProd(p)])) {
+    const b = document.createElement('button'); b.textContent = nom;
+    b.onclick = () => { p.effets = { ...NEUTRE, ...s }; moteur.regler(p); montrer(); valider(); };
+    grille.append(b);
+  }
+  for (const [cle, nom, min, max, dit] of [['reverb', 'Réverb', 0, 100, pc], ['echo', 'Écho', 0, 100, pc], ['vitesse', 'Espacement de l\'écho', 100, 800, v => v + ' ms'], ['graves', 'Graves', -12, 12, db], ['mediums', 'Médiums', -12, 12, db], ['aigus', 'Aigus', -12, 12, db]])
+    curseurs[cle] = curseur(corps, nom, 'fx-' + cle, min, max, effetsDe(p)[cle], dit, v => { p.effets = { ...effetsDe(p), [cle]: v }; moteur.regler(p); }, () => { montrer(); valider(); });
+  montrer();
+}
+const voixOuProd = p => (STYLES[p.genre] ? p.genre : 'prod');
+
+function reglageVolume(p, corps) {
+  const maxi = p.genre === 'voix' ? 200 : 100;
+  curseur(corps, 'Volume', 'vol', 0, maxi, Math.round(p.volume * 100), v => v + ' %', v => { p.volume = v / 100; moteur.regler(p); }, () => { redessiner(); valider(); });
+  const a = document.createElement('div'); a.className = 'actions';
+  a.innerHTML = '<button class="pilule"></button><button class="pilule danger">Supprimer</button>';
+  corps.append(a);
+  const [muet, suppr] = a.children, montrer = () => { muet.textContent = p.muet ? 'Remettre le son' : 'Rendre muette'; };
+  montrer();
+  muet.onclick = () => { p.muet = !p.muet; moteur.regler(p); montrer(); afficher(); valider(); };
   suppr.onclick = () => {
     if (moteur.joue()) pause();
     projet.pistes = projet.pistes.filter(x => x !== p);
@@ -540,6 +697,9 @@ function reglages(p) {
 
 /* ---------- branchements ---------- */
 $('lecture').onclick = $('centre').onclick = basculer;
+$('logo').onclick = allerAccueil;
+$('nom-projet').onclick = () => renommer(projet);
+$('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };
 document.querySelectorAll('[data-bientot]').forEach(b => { b.onclick = () => dire(b.dataset.bientot); });
 document.querySelectorAll('.import').forEach(i => {
@@ -573,6 +733,8 @@ moteur.surInterruption(() => {
   pause(); dire('Lecture mise en pause par ton appareil.'); });
 preparerInstallation(ouvrirPanneau);
 preparerMisesAJour(async () => { if (aGarder()) await sauverVite(); });
+const dernierOuvert = localStorage.getItem('radlabo-ouvert') ?? 'courant';
+if (dernierOuvert) document.body.classList.add('ouverture');
 afficher();
 requestAnimationFrame(image);
-rouvrir();
+demarrer(dernierOuvert);

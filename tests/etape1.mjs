@@ -63,7 +63,7 @@ await c.setOffline(false);
 etat.swModifie = true; await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
 await p.waitForSelector('#maj:visible'); await Promise.all([p.waitForNavigation(), p.click('#maj')]); await p.waitForSelector('.piste'); ok('mise à jour proposée puis appliquée, projet conservé');
 for (; n; n--) { await p.waitForTimeout(200); await p.locator('.piste button').first().tap(); await p.click('text=Supprimer'); }
-await p.waitForSelector('#accueil:visible'); await p.reload(); await p.waitForTimeout(500); assert.equal(await pistes(), 0);
+await p.tap('#logo'); await p.waitForSelector('#accueil:visible'); await p.reload(); await p.waitForTimeout(500); assert.equal(await pistes(), 0);
 const reste = await p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction('sons').objectStore('sons').count(); k.onsuccess = () => r(k.result); }; }));
 assert.equal(reste, 0); ok('suppression, sans fichier oublié');
 

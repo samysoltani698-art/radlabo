@@ -1,12 +1,13 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
 import { adoucir } from './voix.js';
 import { souder } from './montage.js';
+import { creerTable } from './effets.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
 
 let ac, sortie, analyse, tampon;
-let sources = [], gains = new Map();
+let sources = [], table = null;
 let enLecture = false, depart = 0, position = 0;
 
 // Sur iPhone : « playback » s'entend même en mode silencieux, « play-and-record » ouvre le micro.
@@ -96,11 +97,9 @@ export async function jouer(pistes, sons, depuis, dans = .06) {
   arreter(); // deux appuis très rapprochés ne doivent pas superposer deux lectures
   position = depuis;
   depart = ac.currentTime + dans;
+  table = creerTable(ac, sortie, gainDe);
   for (const p of pistes) {
-    const g = ac.createGain();
-    g.gain.value = gainDe(p);
-    g.connect(sortie);
-    gains.set(p.id, g);
+    const g = table.ajouter(p);
     for (const m of souder(p.morceaux)) {
       const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
       if (!son || fin <= depuis) continue;
@@ -124,15 +123,15 @@ export function arreter() {
   if (enLecture) position = ou();
   enLecture = false;
   for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
-  for (const g of gains.values()) g.disconnect();
-  sources = []; gains.clear();
+  table?.fermer(); table = null;
+  sources = [];
 }
 
 export function ou() { return enLecture ? position + Math.max(0, ac.currentTime - depart) : position; }
 export function allerA(t) { position = t; }
 export const avantDepart = () => (enLecture ? depart - ac.currentTime : 0);
 export const joue = () => enLecture;
-export function reglerGain(p) { gains.get(p.id)?.gain.setTargetAtTime(gainDe(p), ac.currentTime, 0.015); }
+export function regler(p) { table?.regler(p); } // volume et effets, en pleine lecture
 
 export function niveau() {
   if (!enLecture) return 0;

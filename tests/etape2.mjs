@@ -17,7 +17,7 @@ const vue = n => p.screenshot({ path: join(vues, n + '.png') });
 const ecarts = () => p.evaluate(async () => {
   const lire = (m, id) => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction(m).objectStore(m).get(id); k.onsuccess = () => r(k.result); }; });
   await new Promise(r => setTimeout(r, 500));
-  const pr = await lire('projets', 'courant'), v = pr.pistes.at(-1), m = v.morceaux[0], son = await lire('sons', m.son);
+  const pr = await lire('projets', localStorage.getItem('radlabo-ouvert')), v = pr.pistes.at(-1), m = v.morceaux[0], son = await lire('sons', m.son);
   const o = new OfflineAudioContext(1, 48000 * 6, 48000), b = await o.decodeAudioData(son.octets), s = o.createBufferSource(), debut = m.debut - v.ajust;
   s.buffer = b; s.connect(o.destination); s.start(Math.max(0, debut), m.decalage + Math.max(0, -debut), m.duree);
   const d = (await o.startRendering()).getChannelData(0), res = [];
@@ -82,7 +82,7 @@ await p.waitForFunction(() => document.body.classList.contains('prise') && !docu
 await vue('e2-prise'); await p.tap('#rec'); await message('Prise gardée');
 e = await ecarts(); assert(e.debut > 2 && e.debut < 3); assert(e.res.length && e.res.every(x => Math.abs(x) < 3), JSON.stringify(e)); ok('prise au milieu du morceau, calée aussi');
 /* calage à l'oreille */
-await p.locator('.piste button').last().tap(); const tard = p.getByRole('button', { name: 'Plus tard', exact: true }); await tard.click(); await tard.click(); await p.waitForTimeout(200); await vue('e2-reglages');
+await p.locator('.piste button').last().tap(); await p.getByRole('tab', { name: 'Calage' }).click(); const tard = p.getByRole('button', { name: 'Plus tard', exact: true }); await tard.click(); await tard.click(); await p.waitForTimeout(200); await vue('e2-reglages');
 let e3 = await ecarts(); assert(Math.abs(e3.res[0] - e.res[0] - 20) < 1);
 await p.click('text=Garder pour'); e3 = await ecarts(); assert(Math.abs(e3.res[0] - e.res[0] - 20) < 1);
 assert(Math.abs(await p.evaluate(() => +localStorage.getItem('radlabo-calage') * 1000) - (mesure - 20)) < 1); await p.click('#fermer'); ok('calage à l\'oreille, gardé pour la suite');

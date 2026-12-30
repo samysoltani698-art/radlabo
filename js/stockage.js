@@ -26,6 +26,7 @@ async function operation(magasin, mode, action) {
 
 export const lire = (magasin, id) => operation(magasin, 'readonly', s => s.get(id));
 export const ecrire = (magasin, objet) => operation(magasin, 'readwrite', s => s.put(objet));
+export const lister = magasin => operation(magasin, 'readonly', s => s.getAll());
 export const effacer = (magasin, id) => operation(magasin, 'readwrite', s => s.delete(id));
 
 // Efface les sons qui ne servent plus à aucun projet (après des suppressions).

@@ -35,8 +35,8 @@
 </svg>
 
 <header>
-  <img src="icons/logo.svg" alt="" width="30" height="30">
-  <h1>Radlabo</h1>
+  <h1><button id="logo" aria-label="Radlabo, aller à l'accueil"><img src="icons/logo.svg" alt="" width="30" height="30"><span>Radlabo</span></button></h1>
+  <button id="nom-projet" aria-label="Renommer le projet" hidden></button>
   <button id="installer" class="pilule" hidden><svg><use href="#i-installer"/></svg>Installer</button>
 </header>
 
@@ -64,6 +64,7 @@
       <button class="carte bientot" data-bientot="La batterie arrive à l'étape 5."><svg><use href="#i-beat"/></svg><span>Batterie<small>Étape 5</small></span></button>
     </div>
     <button class="carte ligne" id="mon-texte"><svg><use href="#i-texte"/></svg><span>Mon texte<small>À lire pendant la prise</small></span></button>
+    <div id="projets"></div>
   </section>
 
   <section id="studio" hidden>
@@ -99,7 +100,7 @@
 </footer>
 
 <dialog id="panneau" aria-labelledby="panneau-titre">
-  <div class="tete"><h2 id="panneau-titre"></h2><button id="fermer" class="pilule">OK</button></div>
+  <div class="tete"><h2 id="panneau-titre"></h2><button id="ecouter" class="pilule" aria-label="Lecture" hidden><svg><use href="#i-play"/></svg></button><button id="fermer" class="pilule">OK</button></div>
   <div id="panneau-corps"></div>
 </dialog>
 

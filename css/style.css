@@ -18,7 +18,13 @@ svg{width:22px;height:22px;flex:none}
 :focus-visible{outline:2px solid var(--or-clair);outline-offset:3px}
 
 header{display:flex;align-items:center;gap:10px;min-height:60px;padding:calc(8px + var(--haut)) 18px 8px}
-h1{font:600 21px/1 var(--titre);margin:0;flex:1}
+h1{margin:0;flex:none}
+#logo{display:flex;align-items:center;gap:10px;min-height:46px;margin-left:-8px;padding:0 10px 0 8px;border-radius:23px;background:none;font:600 21px/1 var(--titre)}
+#logo:active{background:var(--foret)}
+#installer{margin-left:auto}
+#nom-projet{margin-left:auto;min-width:0;min-height:46px;padding:0 6px;background:none;color:var(--gris);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prise #logo{pointer-events:none}.prise #nom-projet{pointer-events:none}
+body.studio #installer{display:none}
 .pilule{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border-radius:23px;background:var(--foret)}
 .pilule svg{width:18px;height:18px}
 .pilule:active{background:var(--mousse)}
@@ -39,6 +45,18 @@ body:not(.studio) #cadran{pointer-events:none}
 body:not(.studio) #centre{visibility:hidden}
 
 #accueil{display:grid;gap:12px}
+body.ouverture #accueil{visibility:hidden}
+body.avec-projets:not(.studio) #cadran{width:min(52vw,21dvh);min-width:120px}
+body.avec-projets:not(.studio) main{justify-content:flex-start}
+#projets h2{margin:14px 4px 8px}
+.projet{display:flex;align-items:center;background:var(--sapin);border-radius:18px;margin-bottom:8px;box-shadow:inset 0 0 0 1px var(--foret);overflow:hidden}
+.projet button{background:none;min-height:66px}
+.projet button:active{background:var(--foret)}
+.projet button:focus-visible{outline-offset:-3px}
+.projet .ouvrir{flex:1;min-width:0;text-align:left;padding:10px 4px 10px 18px}
+.projet b,.projet small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.projet small{font-weight:500;font-size:14px;color:var(--gris);margin-top:4px}
+.projet .plus{width:60px;font-size:22px;color:var(--gris)}
 .carte{display:flex;align-items:center;gap:16px;width:100%;min-height:92px;padding:16px 22px;border-radius:22px;text-align:left;background:var(--sapin);box-shadow:inset 0 0 0 1px var(--foret)}
 .carte svg{width:30px;height:30px}
 .carte span{font-size:18px}
@@ -66,6 +84,16 @@ label.carte.principale{background:linear-gradient(100deg,var(--or),var(--or-clai
 .outils{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .outils .pilule{flex:1;padding:0 12px}
 .outils [aria-pressed=true]{background:var(--or);color:#171104}
+/* Réglages d'une piste */
+.onglets{display:flex;gap:6px;margin-top:16px;padding:5px;border-radius:20px;background:var(--noir)}
+.onglets button{flex:1;min-height:46px;border-radius:15px;background:none;color:var(--gris)}
+.onglets [aria-selected=true]{background:var(--foret);color:var(--encre)}
+.styles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:16px}
+.styles button{min-height:54px;padding:4px 6px;border-radius:16px;background:var(--foret);font-size:15px}
+.styles [aria-pressed=true]{background:var(--or);color:#171104}
+.effet .reglage{margin-top:14px}.effet input[type=range]{height:44px}
+#ecouter{width:52px;padding:0;background:var(--or);color:#171104}
+#panneau-corps input[type=text]{width:100%;height:58px;margin-top:18px;padding:0 18px;border:0;border-radius:18px;background:var(--noir);box-shadow:inset 0 0 0 1px var(--mousse);color:var(--encre);font:600 18px var(--texte);-webkit-user-select:text;user-select:text}
 /* Texte à lire pendant la prise */
 #mots{display:block;width:100%;height:44dvh;min-height:180px;margin-top:8px;padding:18px;border:0;border-radius:22px;resize:none;background:var(--sapin);box-shadow:inset 0 0 0 1px var(--foret);color:var(--encre);font:600 var(--mots,22px)/1.5 var(--texte);-webkit-user-select:text;user-select:text;overscroll-behavior:contain}
 #mots::placeholder{color:var(--gris);font-weight:500}
@@ -117,6 +145,7 @@ dialog{width:min(560px,100%);max-width:100%;max-height:86dvh;margin:auto auto 0;
 dialog::backdrop{background:#020403b8}
 dialog[open]{animation:monte .22s ease-out}@keyframes monte{from{transform:translateY(40px);opacity:0}}
 .tete{display:flex;align-items:center;gap:12px}
+dialog .tete{position:sticky;top:-20px;z-index:1;margin:-20px -20px 0;padding:20px 20px 10px;background:var(--sapin)}
 h2{font:600 19px/1.2 var(--titre);margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reglage{display:flex;justify-content:space-between;margin:24px 0 0;font-weight:600}
 .reglage output{font-family:var(--titre);color:var(--or-clair)}
