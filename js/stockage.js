@@ -28,5 +28,10 @@ export const lire = (magasin, id) => operation(magasin, 'readonly', s => s.get(i
 export const ecrire = (magasin, objet) => operation(magasin, 'readwrite', s => s.put(objet));
 export const effacer = (magasin, id) => operation(magasin, 'readwrite', s => s.delete(id));
 
+// Morceaux d'une prise en cours, écrits au fur et à mesure pour survivre à un plantage.
+const bornes = () => IDBKeyRange.bound('prise-', 'prise-\uffff');
+export const lirePrises = () => operation('sons', 'readonly', s => s.getAll(bornes()));
+export const effacerPrises = () => operation('sons', 'readwrite', s => s.delete(bornes()));
+
 // Demande au navigateur de ne pas effacer les projets quand il manque de place.
 export const proteger = () => navigator.storage?.persist?.().catch(() => false);

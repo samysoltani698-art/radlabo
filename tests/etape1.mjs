@@ -1,29 +1,9 @@
-// Test automatique de l'étape 1. Lancer : node tests/etape1.mjs (nécessite Playwright et ffmpeg)
-import { createRequire } from 'node:module';
-import { createServer } from 'node:http';
-import { readFile, mkdtemp } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join, extname } from 'node:path';
+// Étape 1 : import, lecture, sauvegarde, installation. Lancer : node tests/etape1.mjs (Playwright et ffmpeg requis)
 import assert from 'node:assert/strict';
-const { chromium } = createRequire(import.meta.url)('playwright');
-const racine = new URL('..', import.meta.url).pathname, d = await mkdtemp(join(tmpdir(), 'radlabo-'));
-const vues = process.env.CAPTURES || d;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
-let swModifie = false;
-const serveur = createServer(async (q, r) => {
-  try {
-    let f = new URL(q.url, 'http://x').pathname.replace(/^\/radlabo\//, '') || 'index.html';
-    let c = await readFile(join(racine, f));
-    if (f === 'sw.js' && swModifie) c = c.toString().replace(/VERSION = '/, "VERSION = 'b");
-    r.setHeader('content-type', types[extname(f)] || 'application/octet-stream'); r.end(c);
-  } catch { r.statusCode = 404; r.end(); }
-});
-await new Promise(ok => serveur.listen(0, ok));
-const url = `http://localhost:${serveur.address().port}/radlabo/`;
-const sf = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { chromium, etat, fic, serveur, sf, url, vues } from './outils.mjs';
 const onde = ['-f', 'lavfi', '-i', "aevalsrc='0.6*sin(2*PI*110*t)*(0.25+0.75*abs(sin(t*2.1)*sin(t*0.13)))|0.6*sin(2*PI*110*t)*(0.25+0.75*abs(sin(t*2.1)*sin(t*0.13)))':d=20:s=44100"];
-const fic = n => join(d, n);
 sf(...onde, fic('Nuit verte.wav')); sf(...onde, fic('Prod.mp3')); sf(...onde, '-c:a', 'aac', fic('Prod.m4a'));
 sf('-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '601', fic('long.wav'));
 execFileSync('sh', ['-c', 'echo "pas un son" > "$1"', 'x', fic('faux.mp3')]);
@@ -44,7 +24,7 @@ const temps = async () => { const [m, s] = (await p.textContent('#temps')).split
 const pistes = () => p.locator('.piste').count();
 const charger = n => p.locator('.import').last().setInputFiles(fic(n));
 await p.screenshot({ path: join(vues, 'accueil.png') });
-await p.click('text=Ma voix'); await message('étape 2'); ok('boutons à venir expliqués');
+await p.click('text=Batterie'); await message('étape 5'); ok('boutons à venir expliqués');
 await charger('faux.mp3'); await message('illisible'); assert.equal(await pistes(), 0); ok('faux fichier refusé');
 await charger('long.wav'); await message('10 minutes'); assert.equal(await pistes(), 0); ok('fichier trop long refusé');
 let n = 0;
@@ -80,7 +60,7 @@ await p.waitForFunction(x => document.querySelectorAll('.piste').length === x, n
 await p.locator('.piste button').first().tap(); assert.equal(await p.inputValue('#vol'), '35'); await p.click('#fermer');
 ok('projet retrouvé, sans Internet');
 await c.setOffline(false);
-swModifie = true; await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+etat.swModifie = true; await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
 await p.waitForSelector('#maj:visible'); await Promise.all([p.waitForNavigation(), p.click('#maj')]); await p.waitForSelector('.piste'); ok('mise à jour proposée puis appliquée, projet conservé');
 for (; n; n--) { await p.waitForTimeout(200); await p.locator('.piste button').first().tap(); await p.click('text=Supprimer'); await p.click('text=Vraiment ?'); }
 await p.waitForSelector('#accueil:visible'); await p.reload(); await p.waitForTimeout(500); assert.equal(await pistes(), 0);

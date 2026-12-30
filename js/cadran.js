@@ -1,4 +1,6 @@
 // Le cadran : le morceau entier dessiné en cercle. On tourne autour pour se déplacer.
+import { debutDe, force } from './moteur.js';
+
 const BARRES = 144;
 const calme = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -12,9 +14,10 @@ export function toile(canvas) {
   return { g, l: r.width, h: r.height };
 }
 
-export function dessinerCadran(canvas, { barres, part, niveau, temps }) {
+export function dessinerCadran(canvas, { barres, part, niveau, temps, rouge }) {
   const { g, l } = toile(canvas);
   if (!l) return;
+  const vif = rouge ? '#ff4b3a' : '#d8ae4a', clair = rouge ? '#ffb3aa' : '#f4dc9a';
   const c = l / 2, base = l * .325, max = l * .145, tour = Math.PI * 2;
   g.save(); g.translate(c, c); g.lineCap = 'round';
   g.lineWidth = Math.max(2, l / 170);
@@ -30,7 +33,7 @@ export function dessinerCadran(canvas, { barres, part, niveau, temps }) {
     const pres = passe ? Math.max(0, 1 - (part - p) * 14) : 0;
     const h = 2 + v * max * (1 + pres * niveau * .35);
     const a = p * tour - Math.PI / 2, x = Math.cos(a), y = Math.sin(a);
-    g.strokeStyle = passe ? (pres > .55 ? '#f4dc9a' : '#d8ae4a') : barres ? '#3b8058' : p < .25 ? '#d8ae4a' : '#2c6b47';
+    g.strokeStyle = passe ? (pres > .55 ? clair : vif) : barres ? '#3b8058' : p < .25 ? '#d8ae4a' : '#2c6b47';
     g.beginPath(); g.moveTo(x * base, y * base); g.lineTo(x * (base + h), y * (base + h)); g.stroke();
   }
   // piste intérieure et repère de position
@@ -38,9 +41,9 @@ export function dessinerCadran(canvas, { barres, part, niveau, temps }) {
   g.beginPath(); g.arc(0, 0, base - 9, 0, tour); g.stroke();
   if (barres) {
     const a = part * tour - Math.PI / 2;
-    g.strokeStyle = '#d8ae4a'; g.lineWidth = 3;
+    g.strokeStyle = vif; g.lineWidth = 3;
     g.beginPath(); g.arc(0, 0, base - 9, -Math.PI / 2, a); g.stroke();
-    g.fillStyle = '#f4dc9a'; g.shadowColor = '#d8ae4a'; g.shadowBlur = 14;
+    g.fillStyle = clair; g.shadowColor = vif; g.shadowBlur = 14;
     g.beginPath(); g.arc(Math.cos(a) * (base - 9), Math.sin(a) * (base - 9), 8, 0, tour); g.fill();
   }
   g.restore();
@@ -54,12 +57,13 @@ export function resumer(pistes, sons, duree, parSeconde) {
     for (const m of p.morceaux) {
       const pics = sons.get(m.son)?.pics;
       if (!pics) continue;
+      const debut = debutDe(p, m);
       for (let i = 0; i < BARRES; i++) {
-        const t0 = Math.max(i / BARRES * duree, m.debut), t1 = Math.min((i + 1) / BARRES * duree, m.debut + m.duree);
+        const t0 = Math.max(i / BARRES * duree, debut), t1 = Math.min((i + 1) / BARRES * duree, debut + m.duree);
         if (t1 <= t0) continue;
         let s = 0, n = 0;
-        for (let j = Math.floor((t0 - m.debut + m.decalage) * parSeconde), f = (t1 - m.debut + m.decalage) * parSeconde; j < f && j < pics.length; j++, n++) s += pics[j];
-        if (n) b[i] = Math.max(b[i], s / n * p.volume);
+        for (let j = Math.floor((t0 - debut + m.decalage) * parSeconde), f = (t1 - debut + m.decalage) * parSeconde; j < f && j < pics.length; j++, n++) s += pics[j];
+        if (n) b[i] = Math.max(b[i], s / n * force(p));
       }
     }
   }

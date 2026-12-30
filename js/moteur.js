@@ -6,10 +6,12 @@ let ac, sortie, analyse, tampon;
 let sources = [], gains = new Map();
 let enLecture = false, depart = 0, position = 0;
 
-function contexte() {
+// Sur iPhone : « playback » s'entend même en mode silencieux, « play-and-record » ouvre le micro.
+export function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
+
+export function contexte() {
   if (ac) return ac;
-  // Sur iPhone : permet d'entendre le son même avec le bouton silencieux activé.
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  session('playback');
   ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   sortie = ac.createGain();
   analyse = ac.createAnalyser();
@@ -55,31 +57,49 @@ export function calculerPics(tamponAudio) {
   return pics;
 }
 
-const gainDe = p => (p.muet ? 0 : p.volume);
+export const sortieDirecte = () => contexte() && sortie;
 
-export async function jouer(pistes, sons, depuis) {
+// Retard annoncé par le navigateur, utilisé tant que le calage n'a pas été mesuré.
+export const retardEstime = () => (ac.outputLatency || .02) + (ac.baseLatency || .01) + .02;
+
+export function clic(quand, aigu) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = aigu ? 1500 : 1000;
+  g.gain.setValueAtTime(.35, quand); g.gain.exponentialRampToValueAtTime(.001, quand + .06);
+  o.connect(g).connect(sortie); o.start(quand); o.stop(quand + .07);
+  return o;
+}
+
+// « renfort » remonte une voix enregistrée trop bas ; « ajust » la décale (en secondes, positif = plus tôt).
+export const force = p => p.volume * (p.renfort || 1);
+export const debutDe = (p, m) => m.debut - (p.ajust || 0);
+const gainDe = p => (p.muet ? 0 : force(p));
+
+// Démarre la lecture ; renvoie l'heure audio exacte du départ.
+export async function jouer(pistes, sons, depuis, dans = .06) {
   arreter();
   await reveiller();
   arreter(); // deux appuis très rapprochés ne doivent pas superposer deux lectures
   position = depuis;
-  depart = ac.currentTime + 0.06;
+  depart = ac.currentTime + dans;
   for (const p of pistes) {
     const g = ac.createGain();
     g.gain.value = gainDe(p);
     g.connect(sortie);
     gains.set(p.id, g);
     for (const m of p.morceaux) {
-      const son = sons.get(m.son), fin = m.debut + m.duree;
+      const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
       if (!son || fin <= depuis) continue;
-      const saut = Math.max(0, depuis - m.debut);
+      const saut = Math.max(0, depuis - debut);
       const s = ac.createBufferSource();
       s.buffer = son.tampon;
       s.connect(g);
-      s.start(depart + Math.max(0, m.debut - depuis), m.decalage + saut, m.duree - saut);
+      s.start(depart + Math.max(0, debut - depuis), m.decalage + saut, m.duree - saut);
       sources.push(s);
     }
   }
   enLecture = true;
+  return depart;
 }
 
 export function arreter() {
@@ -92,6 +112,7 @@ export function arreter() {
 
 export function ou() { return enLecture ? position + Math.max(0, ac.currentTime - depart) : position; }
 export function allerA(t) { position = t; }
+export const avantDepart = () => (enLecture ? depart - ac.currentTime : 0);
 export const joue = () => enLecture;
 export function reglerGain(p) { gains.get(p.id)?.gain.setTargetAtTime(gainDe(p), ac.currentTime, 0.015); }
 

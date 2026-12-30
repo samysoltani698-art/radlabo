@@ -24,6 +24,8 @@
   <symbol id="i-prod" viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7.5v9M21 10v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-beat" viewBox="0 0 24 24"><g fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><g opacity=".45"><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></g></g></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-texte" viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-calage" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M12 3v18M7 8v8M17 8v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-installer" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -42,31 +44,42 @@
     </button>
   </section>
 
+  <section id="paroles" hidden>
+    <div class="tete"><span id="temps-texte">0:00</span><button id="taille" class="pilule" aria-label="Changer la taille du texte">A<b>A</b></button></div>
+    <textarea id="mots" aria-label="Mon texte" placeholder="Écris ou colle ton texte ici. Il reste affiché pendant que tu enregistres." spellcheck="false"></textarea>
+  </section>
+
   <section id="accueil">
     <label class="carte principale" tabindex="0" role="button">
       <svg><use href="#i-prod"/></svg><span>Importer une prod<small>MP3, WAV ou M4A</small></span>
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
     <div class="duo">
-      <button class="carte bientot" data-bientot="Ta voix arrive à l'étape 2."><svg><use href="#i-micro"/></svg><span>Ma voix<small>Étape 2</small></span></button>
+      <button class="carte voix" id="ma-voix"><svg><use href="#i-micro"/></svg><span>Ma voix<small>Enregistrer</small></span></button>
       <button class="carte bientot" data-bientot="La batterie arrive à l'étape 5."><svg><use href="#i-beat"/></svg><span>Batterie<small>Étape 5</small></span></button>
     </div>
+    <button class="carte ligne" id="mon-texte"><svg><use href="#i-texte"/></svg><span>Mon texte<small>À lire pendant la prise</small></span></button>
   </section>
 
   <section id="studio" hidden>
-    <div id="pistes"></div>
+    <div class="outils">
     <label class="pilule" id="ajout" tabindex="0" role="button"><svg><use href="#i-plus"/></svg>Prod
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
+    <button class="pilule" id="texte" aria-pressed="false"><svg><use href="#i-texte"/></svg>Texte</button>
+    <button class="pilule" id="calage"><svg><use href="#i-calage"/></svg>Calage</button>
+    </div>
+    <div id="pistes"></div>
   </section>
 </main>
 
+<div id="compte" aria-hidden="true" hidden></div>
 <div id="message" role="status" aria-live="polite"></div>
 <button id="maj" hidden>Nouvelle version prête. Mettre à jour</button>
 
 <footer id="transport" hidden>
   <button id="debut" class="rond" aria-label="Revenir au début"><svg><use href="#i-debut"/></svg></button>
-  <button id="rec" class="bientot" data-bientot="L'enregistrement arrive à l'étape 2." aria-label="Enregistrer (bientôt)"><i></i></button>
+  <button id="rec" aria-label="Enregistrer"><i></i></button>
   <button id="lecture" class="rond" aria-label="Lecture"><svg><use href="#i-play"/></svg></button>
 </footer>
 
