@@ -1,0 +1,32 @@
+// Sauvegarde sur l'appareil (IndexedDB). Rien ne part sur Internet.
+let base;
+
+function ouvrir() {
+  base ??= new Promise((ok, ko) => {
+    const d = indexedDB.open('radlabo', 1);
+    d.onupgradeneeded = () => {
+      d.result.createObjectStore('projets', { keyPath: 'id' });
+      d.result.createObjectStore('sons', { keyPath: 'id' });
+    };
+    d.onsuccess = () => ok(d.result);
+    d.onerror = () => ko(d.error);
+  });
+  return base;
+}
+
+async function operation(magasin, mode, action) {
+  const db = await ouvrir();
+  return new Promise((ok, ko) => {
+    const t = db.transaction(magasin, mode);
+    const r = action(t.objectStore(magasin));
+    t.oncomplete = () => ok(r.result);
+    t.onerror = t.onabort = () => ko(t.error);
+  });
+}
+
+export const lire = (magasin, id) => operation(magasin, 'readonly', s => s.get(id));
+export const ecrire = (magasin, objet) => operation(magasin, 'readwrite', s => s.put(objet));
+export const effacer = (magasin, id) => operation(magasin, 'readwrite', s => s.delete(id));
+
+// Demande au navigateur de ne pas effacer les projets quand il manque de place.
+export const proteger = () => navigator.storage?.persist?.().catch(() => false);
