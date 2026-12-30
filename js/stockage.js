@@ -43,3 +43,5 @@ export const effacerPrises = () => operation('sons', 'readwrite', s => s.delete(
 
 // Demande au navigateur de ne pas effacer les projets quand il manque de place.
 export const proteger = () => navigator.storage?.persist?.().catch(() => false);
+
+export const toutEffacer = async () => { for (const m of ['projets', 'sons']) await operation(m, 'readwrite', s => s.clear()); };

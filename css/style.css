@@ -55,7 +55,7 @@ body:not(.studio) #centre{visibility:hidden}
 
 #accueil{display:grid;gap:12px}
 body.ouverture #accueil{visibility:hidden}
-body.avec-projets:not(.studio) #cadran{width:min(52vw,21dvh);min-width:120px}
+body:not(.studio) #cadran{width:min(44vw,17dvh);min-width:110px}
 body.avec-projets:not(.studio) main{justify-content:flex-start}
 #projets h2{margin:14px 4px 8px}
 .projet{display:flex;align-items:center;background:var(--sapin);border-radius:18px;margin-bottom:8px;box-shadow:inset 0 0 0 1px var(--foret);overflow:hidden}
@@ -207,6 +207,37 @@ input[type=range]::-moz-range-thumb{width:32px;height:32px;border-radius:50%;bac
 body.occupe{cursor:progress}
 body.depot::after{content:"Lâche ta prod ici";position:fixed;inset:12px;border:3px dashed var(--or);border-radius:28px;background:#040705d9;display:grid;place-items:center;font:600 28px var(--titre);color:var(--or-clair);z-index:9}
 
+/* Hors du studio : menu du bas, projets, profil */
+#menu{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:center;gap:4px;padding:6px 12px calc(6px + var(--bas));background:#07100bf5;box-shadow:0 -1px 0 var(--foret)}
+#menu button{flex:1;max-width:150px;min-height:56px;display:grid;place-items:center;align-content:center;gap:4px;border-radius:18px;background:none;color:var(--gris);font-size:13px}
+#menu svg{width:24px;height:24px}#menu [aria-current]{color:var(--or-clair);background:var(--foret)}
+body:not(.studio) main{padding-bottom:calc(96px + var(--bas));justify-content:flex-start}
+body[data-vue=projets] main,body[data-vue=profil] main{gap:0}
+body.ouverture #menu{visibility:hidden}
+#cadran[hidden]{display:none}
+#salut{text-align:center;margin:-4px 0 6px}#salut h2{font-size:27px;white-space:normal}#salut p{margin:6px 0 0;color:var(--gris)}
+.titre{display:flex;align-items:center;margin:14px 4px 4px}.titre button{background:none;color:var(--or-clair);min-height:46px;padding:0 4px;font-size:15px}#projets .titre h2{margin:0}
+#rythmes h2,#guides h2{margin:14px 4px 10px}
+#accueil>*{min-width:0}
+.defile{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:2px 16px 8px;scroll-snap-type:x proximity;scroll-padding:16px;scrollbar-width:none}.defile::-webkit-scrollbar{display:none}
+.tuile{flex:none;width:132px;min-height:118px;padding:14px;border-radius:20px;text-align:left;scroll-snap-align:start;background:#0c2628;color:var(--encre);box-shadow:inset 0 0 0 1px #17494b;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;touch-action:pan-x pan-y}
+.tuile:active{background:#123c3e}.tuile b{font:600 17px/1.2 var(--titre)}.tuile small{font-weight:500;font-size:14px;color:var(--gris)}
+.tuile i{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin-bottom:auto}.tuile s{height:15px;border-radius:2px;background:#17494b}.tuile s.on{background:#7fd6d0}
+.tuile s:nth-child(n+17).on{background:var(--or)}
+.guide{width:156px;background:var(--sapin);box-shadow:inset 0 0 0 1px var(--foret)}.guide:active{background:var(--foret)}.guide svg{width:26px;height:26px;color:var(--or);margin-bottom:auto}
+.grand-titre{font-size:27px;margin:14px 4px 16px}.vide{color:var(--gris);margin:0 4px 6px}
+.vue .grand{width:100%;min-height:62px;border-radius:20px;margin-top:14px;font-size:18px}.vue .or{background:var(--or);color:#171104}
+.cherche{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;margin-bottom:14px;border-radius:18px;background:var(--sapin);box-shadow:inset 0 0 0 1px var(--foret);color:var(--gris)}
+.cherche input{flex:1;min-width:0;height:100%;border:0;background:none;color:var(--encre);font:500 17px var(--texte);outline:0}.cherche:focus-within{box-shadow:inset 0 0 0 2px var(--or)}
+.identite{display:flex;align-items:center;gap:14px;margin:12px 0 20px}.identite div{flex:1;min-width:0}.identite h2{font-size:22px}.identite p{margin:4px 0 0;font-size:14px;color:var(--gris)}
+.avatar{flex:none;width:66px;height:66px;border-radius:50%;display:grid;place-items:center;color:#0b1a12;font:600 30px/1 var(--titre)}
+.chiffres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.chiffres div{padding:14px 8px;border-radius:18px;background:var(--sapin);text-align:center;font-size:13px;color:var(--gris)}.chiffres b{display:block;font:600 27px/1.1 var(--titre);color:var(--or-clair);margin-bottom:4px}
+.vue>h2:not(.grand-titre){font-size:17px;margin:26px 6px 10px}
+.groupe{border-radius:22px;background:var(--sapin);overflow:hidden}.groupe>*+*{box-shadow:0 -1px 0 var(--foret)}
+.rang{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:58px;padding:8px 18px;background:none;text-align:left}.rang:active{background:var(--foret)}.rang small{font-weight:500;font-size:15px;color:var(--gris);text-align:right}
+.rang.danger{color:#ff8d7f;background:none}.choix{padding:14px 18px 16px;font-weight:600}.choix .onglets{margin-top:10px;padding:4px}.choix .onglets button{min-height:44px;font-size:15px}.choix [aria-pressed=true]{background:var(--foret);color:var(--or-clair)}
+.couleurs{display:flex;justify-content:space-between;margin:20px 4px 4px}.couleurs button{width:46px;height:46px;padding:0;border-radius:50%}.couleurs [aria-pressed=true]{outline:3px solid var(--encre);outline-offset:3px}
+@media(min-width:700px){body:not(.studio) main{max-width:640px}.defile{flex-wrap:wrap;overflow:visible}.tuile{flex:1 1 170px}}
 @media(min-width:900px){
   body.studio main{max-width:1180px;display:grid;grid-template-columns:340px 1fr;gap:40px;align-items:start;margin-top:3vh}
   body.studio #cadran,body.studio.prise #cadran{width:340px}
@@ -218,6 +249,7 @@ body.depot::after{content:"Lâche ta prod ici";position:fixed;inset:12px;border:
   body.studio main{max-width:none;display:grid;grid-template-columns:230px 1fr;align-items:start}
   body.texte main{grid-template-columns:1.3fr 1fr}#mots,.prise #mots{height:44dvh;min-height:120px}
   body:not(.studio) #cadran{display:none}
+  #menu button{min-height:44px;grid-auto-flow:column;gap:8px}body:not(.studio) main{padding-bottom:calc(76px + var(--bas))}
   body.studio #cadran,body.studio.prise #cadran{width:min(230px,48dvh)}
   body.studio main{padding-bottom:104px}
   body.studio:not(.prise):not(.texte) #transport{z-index:1;right:auto;width:300px;gap:18px;padding:10px 12px calc(10px + var(--bas));background:none}

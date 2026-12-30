@@ -32,6 +32,10 @@
   <symbol id="i-tempo" viewBox="0 0 24 24"><path d="M8.5 3.5h7L19 20.5H5zM6.5 15h11M12 15l5-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3.5M7.5 7.5 12 3l4.5 4.5M5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-accord" viewBox="0 0 24 24"><path d="M3 16.5h4v-5h5v-4h5v-3h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 20.5c4 0 5-4 8.5-5s5-5 9.5-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".5"/></symbol>
+  <symbol id="i-maison" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20v-6h5v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pile" viewBox="0 0 24 24"><path d="m12 3.5 9 4.7-9 4.7-9-4.7zM3.5 12.5l8.5 4.400 8.5-4.400M3.5 16.5l8.5 4.400 8.5-4.400" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-profil" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4.3"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/></g></symbol>
+  <symbol id="i-loupe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.5 15.5 4.5 4.5"/></g></symbol>
   <symbol id="i-texte" viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-calage" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M12 3v18M7 8v8M17 8v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-installer" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -59,6 +63,7 @@
   </section>
 
   <section id="accueil">
+    <div id="salut"><h2></h2><p></p></div>
     <label class="carte principale" tabindex="0" role="button">
       <svg><use href="#i-prod"/></svg><span>Importer une prod<small>MP3, WAV ou M4A</small></span>
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
@@ -69,7 +74,12 @@
     </div>
     <button class="carte ligne" id="mon-texte"><svg><use href="#i-texte"/></svg><span>Mon texte<small>À lire pendant la prise</small></span></button>
     <div id="projets"></div>
+    <div id="rythmes"><h2>Démarre avec un rythme</h2><div class="defile"></div></div>
+    <div id="guides"><h2>Apprends en 1 minute</h2><div class="defile"></div></div>
   </section>
+
+  <section id="v-projets" class="vue" hidden></section>
+  <section id="v-profil" class="vue" hidden></section>
 
   <section id="studio" hidden>
     <div class="outils">
@@ -100,12 +110,18 @@
   <button id="moins" aria-label="Dézoomer"><svg><use href="#i-moins"/></svg></button>
   <button id="plus" aria-label="Zoomer"><svg><use href="#i-plus"/></svg></button>
 </div>
+<nav id="menu" aria-label="Menu" hidden>
+  <button data-vue="accueil"><svg><use href="#i-maison"/></svg>Accueil</button>
+  <button data-vue="projets"><svg><use href="#i-pile"/></svg>Projets</button>
+  <button data-vue="profil"><svg><use href="#i-profil"/></svg>Profil</button>
+</nav>
 <footer id="transport" hidden>
   <button id="debut" class="rond" aria-label="Revenir au début"><svg><use href="#i-debut"/></svg></button>
   <button id="rec" aria-label="Enregistrer"><i></i></button>
   <button id="lecture" class="rond" aria-label="Lecture"><svg><use href="#i-play"/></svg></button>
 </footer>
 
+<input id="restaurer" type="file" hidden aria-label="Fichier de sauvegarde">
 <dialog id="panneau" aria-labelledby="panneau-titre">
   <div class="tete"><h2 id="panneau-titre"></h2><button id="ecouter" class="pilule" aria-label="Lecture" hidden><svg><use href="#i-play"/></svg></button><button id="fermer" class="pilule">OK</button></div>
   <div id="panneau-corps"></div>

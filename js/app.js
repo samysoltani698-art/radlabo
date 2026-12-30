@@ -4,7 +4,9 @@ import * as stockage from './stockage.js';
 import * as micro from './micro.js';
 import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
-import { FORMATS, exporter } from './export.js';
+import { prefs, changer, oublier, COULEURS } from './preferences.js';
+import { creerArchive, lireArchive } from './archive.js';
+import { FORMATS, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
 import { trouverTempo } from './tempo.js';
@@ -21,6 +23,7 @@ const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slic
 const projetNeuf = () => ({ id: nouvelId(), version: 1, nom: '', texte: '', pistes: [] });
 let projet = projetNeuf();
 let metro = false, boucler = false, grilleVue = null; // métronome, lecture en boucle, cases affichées
+let vue = 'accueil'; // page affichée hors du studio : accueil, projets ou profil
 let accueil = true; // sur la page d'accueil, ou dans un projet
 const sons = new Map(); // id -> { tampon, pics }
 let barres = null, occupe = false, reprendre = false, dernierDessin = '';
@@ -159,36 +162,158 @@ function changerDeProjet(pr) {
   moteur.allerA(0); timeline.remettreAZero();
 }
 async function allerAccueil() {
-  if (accueil) return scrollTo(0, 0);
+  if (accueil) return allerVue('accueil');
   if (occupe) return;
   pause();
   if (!await sauverVite()) return; // le message d'erreur est déjà affiché : on ne ferme pas un projet non sauvegardé
   const nom = projet.pistes.length || projet.texte ? projet.nom : '';
-  sons.clear(); accueil = true; changerDeProjet(projetNeuf());
+  sons.clear(); accueil = true; vue = 'accueil'; changerDeProjet(projetNeuf());
   $('message').classList.remove('vu');
   afficher(); scrollTo(0, 0);
   if (nom) dire(`« ${nom} » est sauvegardé.`, 2500);
 }
-async function listerProjets() {
+async function lireProjets() {
   let liste = [];
   try { liste = await stockage.lister('projets'); } catch {}
+  return liste.filter(p => p.pistes.length || p.texte).sort((a, b) => (b.modifie || 0) - (a.modifie || 0));
+}
+const dureeDe = p => Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
+function ligneProjet(p) {
+  const d = document.createElement('div'), long = dureeDe(p), genres = [['prod', 'prod'], ['voix', 'voix'], ['batterie', 'batterie']].filter(([g]) => p.pistes.some(x => x.genre === g)).map(x => x[1]);
+  d.className = 'projet';
+  d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
+  d.querySelector('b').textContent = p.nom;
+  d.querySelector('small').textContent = [long ? horloge(long) : 'Texte', p.modifie ? quand(p.modifie) : '', genres.join(' + ')].filter(Boolean).join(' · ');
+  d.querySelector('.ouvrir').onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); ouvrir(p.id); } };
+  d.querySelector('.plus').setAttribute('aria-label', 'Options de ' + p.nom);
+  d.querySelector('.plus').onclick = () => optionsProjet(p);
+  return d;
+}
+async function listerProjets() {
+  const liste = await lireProjets();
   if (!accueil) return;
-  liste = liste.filter(p => p.pistes.length || p.texte).sort((a, b) => (b.modifie || 0) - (a.modifie || 0));
   document.body.classList.toggle('avec-projets', liste.length > 0);
-  $('projets').textContent = '';
+  $('projets').textContent = ''; $('v-projets').textContent = '';
+  if (vue === 'projets') return pageProjets(liste);
+  if (vue === 'profil') return pageProfil(liste);
+  $('salut').querySelector('h2').textContent = prefs.nom ? `Salut ${prefs.nom}` : 'Prêt à créer ?';
+  $('salut').querySelector('p').textContent = liste.length ? 'On reprend où tu en étais, ou on part de zéro ?' : 'Importe une prod, ou pars d\'un rythme tout prêt.';
   if (!liste.length) return;
-  const h = document.createElement('h2'); h.textContent = 'Mes projets'; $('projets').append(h);
-  for (const p of liste) {
-    const d = document.createElement('div'), long = Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
-    d.className = 'projet';
-    d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
-    d.querySelector('b').textContent = p.nom;
-    d.querySelector('small').textContent = (long ? horloge(long) : 'Texte') + (p.modifie ? ' · ' + quand(p.modifie) : '');
-    d.querySelector('.ouvrir').onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); ouvrir(p.id); } };
-    d.querySelector('.plus').setAttribute('aria-label', 'Options de ' + p.nom);
-    d.querySelector('.plus').onclick = () => optionsProjet(p);
-    $('projets').append(d);
+  const h = document.createElement('div'); h.className = 'titre'; h.innerHTML = '<h2>Mes projets</h2>';
+  if (liste.length > 3) { const b = document.createElement('button'); b.textContent = `Tout voir (${liste.length})`; b.onclick = () => allerVue('projets'); h.append(b); }
+  $('projets').append(h, ...liste.slice(0, 3).map(ligneProjet));
+}
+
+/* ---------- pages : projets et profil ---------- */
+function allerVue(v) {
+  if (occupe || !accueil) return;
+  vue = v; afficher(); scrollTo(0, 0);
+}
+const titrer = (page, t) => { const h = document.createElement('h2'); h.className = 'grand-titre'; h.textContent = t; page.append(h); };
+function pageProjets(liste) {
+  const page = $('v-projets'); titrer(page, 'Mes projets');
+  if (!liste.length) {
+    const p = document.createElement('p'); p.className = 'vide'; p.textContent = 'Aucun projet pour l\'instant. Commence depuis l\'accueil : tout se sauvegarde ici automatiquement.';
+    page.append(p); return bouton(page, 'Créer un son', 'or', () => allerVue('accueil'));
   }
+  const tous = document.createElement('div');
+  if (liste.length > 4) {
+    const c = document.createElement('label'); c.className = 'cherche'; c.innerHTML = '<svg><use href="#i-loupe"/></svg><input type="search" placeholder="Chercher un projet" aria-label="Chercher un projet">';
+    const net = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    c.querySelector('input').oninput = e => { const q = net(e.target.value.trim()), l = liste.filter(p => net(p.nom + ' ' + (p.texte || '')).includes(q)); tous.replaceChildren(...l.map(ligneProjet)); if (!l.length) tous.textContent = 'Aucun projet ne correspond.'; };
+    page.append(c);
+  }
+  tous.append(...liste.map(ligneProjet)); page.append(tous);
+}
+
+const poids = o => (o >= 1e9 ? (o / 1e9).toFixed(1).replace('.', ',') + ' Go' : o >= 1e6 ? Math.round(o / 1e6) + ' Mo' : 'moins de 1 Mo');
+async function pageProfil(liste) {
+  const page = $('v-profil'); page.textContent = '';
+  const voix = liste.flatMap(p => p.pistes).filter(x => x.genre === 'voix').length, minutes = Math.round(liste.reduce((t, p) => t + dureeDe(p), 0) / 60);
+  const t = document.createElement('div'); t.className = 'identite';
+  t.innerHTML = '<span class="avatar"></span><div><h2></h2><p>Profil gardé sur cet appareil</p></div><button class="pilule">Modifier</button>';
+  t.querySelector('.avatar').textContent = [...(prefs.nom || '?')][0].toUpperCase(); t.querySelector('.avatar').style.background = COULEURS[prefs.couleur] || COULEURS[0];
+  t.querySelector('h2').textContent = prefs.nom || 'Ton nom d\'artiste'; t.querySelector('button').onclick = panneauIdentite;
+  const c = document.createElement('div'); c.className = 'chiffres';
+  for (const [n, mot] of [[liste.length, liste.length > 1 ? 'projets' : 'projet'], [voix, voix > 1 ? 'prises de voix' : 'prise de voix'], [minutes, 'min de musique']]) { const d = document.createElement('div'); d.innerHTML = '<b></b>'; d.firstChild.textContent = n; d.append(mot); c.append(d); }
+  page.append(t, c);
+
+  const groupe = nom => { const g = document.createElement('div'); g.className = 'groupe'; const h = document.createElement('h2'); h.textContent = nom; page.append(h, g); return g; };
+  const choix = (g, nom, cle, options) => {
+    const d = document.createElement('div'); d.className = 'choix'; d.innerHTML = '<span></span><div class="onglets" role="group"></div>'; d.firstChild.textContent = nom; d.lastChild.setAttribute('aria-label', nom);
+    for (const [v, mot] of options) { const b = document.createElement('button'); b.textContent = mot; b.setAttribute('aria-pressed', prefs[cle] === v); b.onclick = () => { changer({ [cle]: v }); for (const x of d.lastChild.children) x.setAttribute('aria-pressed', x === b); }; d.lastChild.append(b); }
+    g.append(d);
+  };
+  const ligne = (g, nom, valeur, action, classe = '') => { const b = document.createElement('button'); b.className = 'rang ' + classe; b.innerHTML = '<span></span><small></small>'; b.firstChild.textContent = nom; b.lastChild.textContent = valeur; b.onclick = action; g.append(b); return b; };
+
+  const e = groupe('Enregistrement');
+  choix(e, 'Décompte', 'decompte', [[1, 'Court'], [2, 'Long']]);
+  choix(e, 'Métronome pendant la prise', 'metro', [[false, 'Non'], [true, 'Oui']]);
+  choix(e, 'Autotune sur mes nouvelles prises', 'accord', NOMS_NIVEAUX.map(([v, nom]) => [v, v ? nom : 'Non']));
+  const mesure = lireCalage(); ligne(e, 'Calage de la voix', mesure === null ? 'À mesurer' : Math.round(mesure * 1000) + ' ms', () => panneauCalage(false));
+
+  const s = groupe('Mes sons');
+  ligne(s, 'Tout sauvegarder dans un fichier', liste.length ? '' : 'Rien à sauvegarder', () => liste.length && archiver(liste, 'Radlabo sauvegarde ' + new Date().toLocaleDateString('fr-FR').replace(/\//g, '-')));
+  ligne(s, 'Restaurer une sauvegarde', '', () => $('restaurer').click());
+  const place = ligne(s, 'Place utilisée', '…', panneauDonnees);
+  const a = groupe('Radlabo');
+  if (!$('installer').hidden) ligne(a, 'Installer l\'application', '', () => $('installer').click());
+  ligne(a, 'Confidentialité', '', panneauConfidentialite);
+  const version = ligne(a, 'Version', '…', async () => { try { const x = await navigator.serviceWorker?.getRegistration(); await x?.update(); setTimeout(() => dire($('maj').hidden ? 'Tu as la dernière version.' : 'Nouvelle version prête, en haut de l\'écran.', 3000), 1200); } catch { dire('Impossible de vérifier sans Internet.'); } });
+  ligne(a, 'Tout effacer', '', panneauEffacer, 'danger');
+  try { const q = await navigator.storage.estimate(); place.lastChild.textContent = poids(q.usage || 0); } catch { place.lastChild.textContent = ''; }
+  try { version.lastChild.textContent = ((await caches.keys()).find(k => k.startsWith('radlabo-')) || '').slice(8, 14) || 'en ligne'; } catch { version.lastChild.textContent = ''; }
+}
+function panneauIdentite() {
+  const corps = ouvrirPanneau('Mon profil'), i = document.createElement('input'), g = document.createElement('div'); let couleur = prefs.couleur;
+  i.type = 'text'; i.value = prefs.nom; i.maxLength = 24; i.placeholder = 'Ton nom d\'artiste'; i.setAttribute('aria-label', 'Nom d\'artiste'); i.enterKeyHint = 'done';
+  g.className = 'couleurs';
+  COULEURS.forEach((x, n) => { const b = document.createElement('button'); b.style.background = x; b.setAttribute('aria-label', 'Couleur ' + (n + 1)); b.setAttribute('aria-pressed', n === couleur); b.onclick = () => { couleur = n; [...g.children].forEach((y, k) => y.setAttribute('aria-pressed', k === n)); }; g.append(b); });
+  $('fermer').textContent = 'Annuler';
+  const garder = () => { changer({ nom: i.value.trim(), couleur }); $('panneau').close(); listerProjets(); };
+  i.onkeydown = x => { if (x.key === 'Enter') garder(); };
+  corps.append(i, g); bouton(corps, 'Enregistrer', 'or', garder);
+}
+async function archiver(liste, nom) {
+  if (occupe) return;
+  occupe = true; dire('Je prépare ta sauvegarde…', 0);
+  let f;
+  try { f = new File([await creerArchive(liste)], nomFichier(nom, 'radlabo'), { type: 'application/octet-stream' }); }
+  catch (e) { console.warn(e); occupe = false; return dire('La sauvegarde n\'a pas marché. Ferme tes autres applis et réessaie.', 6000); }
+  occupe = false; $('message').classList.remove('vu'); fichierPret(f);
+}
+async function restaurer(f) {
+  if (!f || occupe) return;
+  occupe = true; dire('Je restaure tes projets…', 0);
+  let mot;
+  try {
+    const { ajoutes, deja } = await lireArchive(f, nouvelId);
+    mot = ajoutes ? `${ajoutes > 1 ? ajoutes + ' projets restaurés' : '1 projet restauré'}.` : deja ? 'Tout est déjà sur cet appareil.' : 'Ce fichier ne contient aucun projet lisible.';
+  } catch (e) { console.warn(e); mot = e.name === 'QuotaExceededError' ? 'Pas assez de place sur cet appareil.' : 'Ce fichier n\'est pas une sauvegarde Radlabo, ou il est abîmé.'; }
+  occupe = false; dire(mot, 5000);
+  if (accueil) listerProjets();
+}
+async function panneauDonnees() {
+  const corps = ouvrirPanneau('Mes données'); let sur = false;
+  try { sur = await navigator.storage.persisted(); } catch {}
+  texte(corps, sur ? 'Ton navigateur protège tes projets : il ne les effacera pas tout seul.' : 'Ton navigateur pourrait effacer tes projets s\'il manque de place. Installe Radlabo et sauvegarde-les dans un fichier.');
+  texte(corps, 'Les sons des projets supprimés sont enlevés automatiquement.');
+}
+function panneauConfidentialite() {
+  const corps = ouvrirPanneau('Confidentialité');
+  texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> Radlabo ne les envoie nulle part.');
+  texte(corps, 'Pas de publicité, pas de pistage. Le micro ne s\'ouvre que pour une prise, une mesure ou un essai.');
+  texte(corps, 'L\'application est hébergée par GitHub, qui voit passer les visites comme tout site web.');
+}
+function panneauEffacer() {
+  const corps = ouvrirPanneau('Tout effacer ?');
+  texte(corps, 'Tous tes projets, tes prises et ton profil seront supprimés de cet appareil. <b>C\'est définitif.</b> Fais d\'abord une sauvegarde si tu hésites.');
+  const b = bouton(corps, 'Tout effacer', 'danger', async () => {
+    if (!b.classList.contains('sur')) { b.classList.add('sur'); b.textContent = 'Appuie encore pour confirmer'; return; }
+    try { await stockage.toutEffacer(); } catch { return dire('Impossible d\'effacer. Réessaie.'); }
+    oublier(); for (const k of ['radlabo-calage', 'radlabo-calage-vu', 'radlabo-taille']) localStorage.removeItem(k);
+    direct = null; $('panneau').close(); allerVue('accueil'); dire('Tout est effacé.', 3000);
+  });
 }
 function quand(t) {
   const jour = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((jour(Date.now()) - jour(t)) / 864e5);
@@ -198,6 +323,7 @@ function optionsProjet(p) {
   if (occupe) return;
   const corps = ouvrirPanneau(p.nom);
   bouton(corps, 'Renommer', '', () => renommer(p));
+  bouton(corps, 'Sauvegarder dans un fichier', '', () => archiver([p], p.nom));
   const s = bouton(corps, 'Supprimer', 'danger', async () => {
     if (!s.classList.contains('sur')) { s.classList.add('sur'); s.textContent = 'Supprimer pour toujours ?'; return; }
     try { await stockage.effacer('projets', p.id); } catch { return dire('Suppression impossible. Réessaie.'); }
@@ -320,7 +446,7 @@ async function commencer() {
   let temps = projet.tempo ? 60 / projet.tempo : TEMPS;
   while (temps < .42) temps *= 2;
   const p = prise = {
-    id: nouvelId(), etat: 'prepare', depuis, temps, compte: projet.tempo ? 4 : 3, deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
+    id: nouvelId(), etat: 'prepare', depuis, temps, compte: (projet.tempo ? 4 : 3) * (prefs.decompte === 2 ? 2 : 1), deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
     piste: { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
   };
   occupe = true; accueil = false; timeline.choisir(null);
@@ -334,6 +460,8 @@ async function commencer() {
   garderEcran(true);
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
   p.retard = lireCalage() ?? moteur.retardEstime();
+  if (prefs.accord) p.piste.accord = prefs.accord;
+  if (prefs.metro && projet.tempo && !metro) { p.metro = metro = true; reglerMetro(); }
   if (direct) {
     p.piste.accord = direct.niveau;
     try { await p.micro.ecouter(reglageDirect(direct.niveau, direct.fuite), a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
@@ -342,7 +470,7 @@ async function commencer() {
   try {
     p.depart = await moteur.jouer(projet.pistes, sons, depuis, p.compte * temps + .15);
     if (prise !== p) return;
-    p.clics = [4, 3, 2, 1].slice(4 - p.compte).map(i => moteur.clic(p.depart - i * temps, i === p.compte));
+    p.clics = Array.from({ length: p.compte }, (_, k) => p.compte - k).map(i => moteur.clic(p.depart - i * temps, i === p.compte || (projet.tempo && i === 4)));
     p.etat = 'decompte';
   } catch { ranger(p); dire('Le son est bloqué. Réessaie.'); }
 }
@@ -390,6 +518,7 @@ function ranger(p) { // remet l'écran au repos
   garderEcran(false);
   moteur.arreter(); moteur.allerA(p.depuis);
   prise = null; occupe = false; dernierTotal = 0;
+  if (p.metro) { metro = false; reglerMetro(); }
   if (p.deAccueil && !projet.pistes.length) accueil = true;
   document.body.classList.remove('prise', 'decompte');
   $('rec').setAttribute('aria-label', 'Enregistrer');
@@ -414,7 +543,7 @@ async function finirPrise(raison) {
   const max = tout.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   const { garde, niveau } = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise);
   ranger(p);
-  if (p.piste.accord) { dire('Je règle ta voix…', 0); await rafraichirAccord(); }
+  if (p.piste.accord) { dire('Je règle ta voix…', 0); await assurerCle(); await rafraichirAccord(); }
   if (!garde) return dire('Prise chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
   if (niveau < 1e-4) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
   if (raison) return dire(raison, 5000);
@@ -550,7 +679,7 @@ function afficher() {
   localStorage.setItem('radlabo-ouvert', accueil ? '' : projet.id);
   montrerNom();
   document.body.classList.toggle('texte', vueTexte);
-  $('cadran').hidden = vueTexte; $('paroles').hidden = !vueTexte;
+  $('cadran').hidden = vueTexte || (vide && vue !== 'accueil'); $('paroles').hidden = !vueTexte;
   $('texte').setAttribute('aria-pressed', vueTexte);
   $('mots').readOnly = !!prise;
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
@@ -558,8 +687,10 @@ function afficher() {
   const uneVoix = projet.pistes.some(p => p.genre === 'voix'); // le calage reste dans les réglages de la voix
   $('accorder').hidden = !uneVoix; $('calage').hidden = uneVoix;
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
-  document.body.classList.toggle('studio', !vide);
-  $('accueil').hidden = !vide; $('studio').hidden = vide; $('transport').hidden = vide;
+  document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
+  $('v-projets').hidden = !vide || vue !== 'projets'; $('v-profil').hidden = !vide || vue !== 'profil'; $('menu').hidden = !vide;
+  for (const b of $('menu').children) b.toggleAttribute('aria-current', b.dataset.vue === vue);
+  $('accueil').hidden = !vide || vue !== 'accueil'; $('studio').hidden = vide; $('transport').hidden = vide;
   $('ajout').hidden = projet.pistes.length >= PISTES_MAX;
   $('pistes').textContent = '';
   for (const p of prise ? [...projet.pistes, prise.piste] : projet.pistes) {
@@ -699,10 +830,10 @@ async function lancerExport(format) {
   fichierPret(fichier);
 }
 function fichierPret(fichier) {
-  const corps = ouvrirPanneau('C\'est prêt !'), url = URL.createObjectURL(fichier);
+  const son = fichier.type.startsWith('audio/'), corps = ouvrirPanneau('C\'est prêt !'), url = URL.createObjectURL(fichier);
   const a = document.createElement('audio'); a.controls = true; a.src = url; a.preload = 'metadata';
   const nom = document.createElement('p'); nom.className = 'fichier'; nom.textContent = `${fichier.name} · ${(fichier.size / 1e6).toFixed(1).replace('.', ',')} Mo`;
-  corps.append(nom, a);
+  corps.append(nom); if (son) corps.append(a); else { a.removeAttribute('src'); texte(corps, 'Range-le dans tes fichiers ou envoie-le sur un autre appareil. Pour le rouvrir : <b>Profil</b>, puis <b>Restaurer</b>.'); }
   const partage = !!navigator.canShare?.({ files: [fichier] });
   if (partage) {
     bouton(corps, 'Partager ou enregistrer', 'or', async () => {
@@ -1095,10 +1226,30 @@ const LECONS = [
   ['Les erreurs à éviter', '<b>Enregistrer sans écouteurs :</b> le micro capte la prod et l\'autotune se trompe.<br><b>La mauvaise tonalité :</b> ta voix sonnera plus fausse qu\'avant.<br><b>Chanter loin de la note :</b> il choisira la note d\'à côté. Vise juste, il finit le travail.<br><b>Trop de réverb :</b> règle l\'autotune d\'abord, la réverb après.'],
   ['À toi', '<b>1.</b> Chante une phrase, un écouteur à l\'oreille.<br><b>2.</b> Choisis <b>Moyen</b>.<br><b>3.</b> Compare avec <b>Avant</b> et <b>Après</b>.<br><b>4.</b> Ça sonne faux ? Change la tonalité.<br>Ta prise d\'origine n\'est jamais modifiée.'],
 ];
-function tutoriel(p, n = 0) {
+const GUIDES = [
+  ['Ta première prise', 'i-micro', [
+    ['Avant de chanter', 'Mets-toi dans une pièce calme, loin des murs nus. Une chambre avec un lit et des rideaux sonne mieux qu\'une salle de bain.<br>Garde <b>un écouteur</b> dans l\'oreille : le micro ne captera pas la prod.'],
+    ['Place ton micro', 'Le micro d\'un téléphone est en bas. Tiens-le à <b>15 ou 20 cm</b>, un peu sur le côté de la bouche, pour éviter les « p » qui claquent.'],
+    ['Enregistre', '<b>1.</b> Importe ta prod.<br><b>2.</b> Touche <b>Texte</b> et colle tes paroles.<br><b>3.</b> Touche le bouton rouge et attends la fin du décompte.<br>Une erreur ? Continue : tu couperas après.'],
+  ]],
+  ['Une voix qui ressort', 'i-prod', [
+    ['Baisse la prod', 'Le premier réglage n\'est pas un effet : c\'est le <b>volume</b>. Mets la prod vers 60 % et remonte jusqu\'à ce que chaque mot reste clair.'],
+    ['Fais de la place', 'Sur la prod, choisis l\'effet <b>Place à la voix</b>.<br>Sur la voix, essaie <b>Rap</b> ou <b>Chanté</b>.'],
+    ['Double ta voix', 'Enregistre une deuxième prise, seulement sur la fin des phrases, et mets-la vers 40 %. C\'est le secret de beaucoup de refrains.'],
+  ]],
+  ['Créer ton rythme', 'i-beat', [
+    ['Choisis la vitesse', '<b>Boom bap</b> · 80 à 100 BPM<br><b>Trap</b> · 130 à 160<br><b>Drill</b> · 138 à 146<br><b>R&amp;B</b> · 60 à 85<br><b>Lo-fi</b> · 70 à 90'],
+    ['Pars d\'un style', 'Touche <b>Batterie</b> et prends le style le plus proche. Retouche-le pour une variante, puis ajoute ou enlève quelques cases.'],
+    ['Fais respirer', 'Coupe la batterie 2 temps avant le refrain : le retour paraîtra beaucoup plus fort.'],
+  ]],
+  ['L\'autotune', 'i-accord', LECONS],
+];
+const tutoriel = (p, n) => lireLecons(LECONS, () => reglages(p, 'accord'), n);
+// retour : ce qu'on fait en sortant ; sans lui, on ferme simplement.
+function lireLecons(LECONS, retour, n = 0) {
   if (moteur.joue()) pause();
   const [titre, html, quoi] = LECONS[n], corps = ouvrirPanneau(titre); $('fermer').textContent = 'Fermer';
-  const t = texte(corps, html); t.className = 'lecon';
+  const sortir = retour || (() => $('panneau').close()), t = texte(corps, html); t.className = 'lecon';
   if (quoi) {
     const g = document.createElement('div'); g.className = 'styles exemples';
     for (const [niveau, nom] of [['', 'Sans'], ...NOMS_NIVEAUX.slice(1)]) {
@@ -1118,9 +1269,9 @@ function tutoriel(p, n = 0) {
   const pts = document.createElement('div'); pts.className = 'points petits'; pts.innerHTML = LECONS.map((_, i) => `<i${i === n ? ' class="vu"' : ''}></i>`).join('');
   corps.append(pts);
   const a = document.createElement('div'); a.className = 'actions'; a.innerHTML = '<button class="pilule">Retour</button><button class="pilule or"></button>'; corps.append(a);
-  const [retour, suite] = a.children, fin = n === LECONS.length - 1;
-  suite.textContent = fin ? 'Essayer' : 'Suivant';
-  retour.onclick = () => (n ? tutoriel(p, n - 1) : reglages(p, 'accord')); suite.onclick = () => (fin ? reglages(p, 'accord') : tutoriel(p, n + 1));
+  const [avant, suite] = a.children, fin = n === LECONS.length - 1;
+  suite.textContent = fin ? (retour ? 'Essayer' : 'Compris') : 'Suivant';
+  avant.onclick = () => (n ? lireLecons(LECONS, retour, n - 1) : sortir()); suite.onclick = () => (fin ? sortir() : lireLecons(LECONS, retour, n + 1));
 }
 
 /* ---------- réglages d'une piste ---------- */
@@ -1204,6 +1355,19 @@ $('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };
 $('beat').onclick = $('mon-beat').onclick = panneauBeat;
 $('exporter').onclick = panneauExport;
+for (const b of $('menu').children) b.onclick = () => allerVue(b.dataset.vue);
+$('restaurer').onchange = e => { const f = e.target.files[0]; e.target.value = ''; restaurer(f); };
+for (const [nom, r] of Object.entries(RYTHMES)) {
+  const b = document.createElement('button'); b.className = 'tuile'; b.innerHTML = '<i></i><b></b><small></small>';
+  // mini-dessin du vrai rythme : kick et claire de la première mesure
+  b.firstChild.innerHTML = ['kick', 'claire'].map(q => [...r.versions[0][q].slice(0, 16)].map(c => `<s${c === '.' ? '' : ' class="on"'}></s>`).join('')).join('');
+  b.querySelector('b').textContent = nom; b.querySelector('small').textContent = r.conseil + ' BPM'; b.setAttribute('aria-label', `Commencer un projet ${nom}`);
+  b.onclick = () => creerBeat(nom); $('rythmes').lastElementChild.append(b);
+}
+for (const [nom, icone, lecons] of GUIDES) {
+  const b = document.createElement('button'); b.className = 'tuile guide'; b.innerHTML = `<svg><use href="#${icone}"/></svg><b>${nom}</b><small>${lecons.length} pages</small>`;
+  b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); lireLecons(lecons); } }; $('guides').lastElementChild.append(b);
+}
 $('tempo').onclick = () => panneauTempo();
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
