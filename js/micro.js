@@ -1,7 +1,7 @@
 // Micro : capture calée sur l'horloge audio, mesure du retard, fichiers WAV.
 import { contexte, reveiller, session, sortieDirecte } from './moteur.js';
 
-const modules = new WeakMap();
+const modules = new WeakMap(), directs = new WeakMap();
 
 // Renvoie { debut (s), blocs, taux, surBloc, surPerte, fermer }.
 export async function ouvrirMicro() {
@@ -29,8 +29,22 @@ export async function ouvrirMicro() {
     piste.onended = () => micro.surPerte?.();
     piste.onmute = () => { muet = setTimeout(() => micro.surPerte?.(), 700); };
     piste.onunmute = () => clearTimeout(muet);
+    // Fait entendre la voix corrigée en direct. surAlerte('siffle' ou 'fuite'), surNote({ note, ecart }).
+    let direct = null;
+    micro.ecouter = async (reglage, surAlerte, surNote) => {
+      if (!directs.has(ac)) directs.set(ac, ac.audioWorklet.addModule(new URL('./direct.worklet.js', import.meta.url)));
+      await directs.get(ac);
+      if (!ouvert) return;
+      micro.taire();
+      direct = new AudioWorkletNode(ac, 'direct', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1], processorOptions: reglage });
+      direct.port.onmessage = ({ data }) => { if (data.alerte) { micro.taire(); surAlerte(data.alerte); } else if (data.note !== undefined) surNote?.(data); };
+      source.connect(direct).connect(sortieDirecte());
+    };
+    micro.reglerDirect = reglage => direct?.port.postMessage(reglage);
+    micro.taire = () => { if (!direct) return; source.disconnect(direct); direct.disconnect(); direct.port.onmessage = null; direct = null; };
     micro.fermer = () => {
       if (!ouvert) return;
+      micro.taire();
       ouvert = false; clearTimeout(muet);
       piste.onended = piste.onmute = null;
       source.disconnect(); noeud.disconnect(); noeud.port.onmessage = null;
@@ -77,6 +91,20 @@ export function chercherBip(son, bip, prevu, taux) {
     if (c2 > max) { max = c2; ou = l; }
   }
   return n > 0 && max > 1e-6 && max > 60 * somme / n ? ou / taux : null;
+}
+// Joue un bip et renvoie la part que le micro en réentend : presque rien avec des écouteurs, beaucoup avec un haut-parleur.
+export async function mesurerFuite(micro) {
+  const ac = contexte(), taux = ac.sampleRate, bip = creerBip(taux), tampon = ac.createBuffer(1, bip.length, taux), s = ac.createBufferSource();
+  tampon.copyToChannel(bip, 0); s.buffer = tampon; s.connect(sortieDirecte());
+  await attendre(.35);
+  const t0 = ac.currentTime + .05; s.start(t0);
+  await attendre(.05 + .05 + .4 + .15);
+  if (micro.debut === null) return 0;
+  const son = assembler(micro.blocs), prevu = Math.round((t0 - micro.debut) * taux), r = chercherBip(son, bip, prevu, taux);
+  if (r === null) return 0;
+  const l = prevu + Math.round(r * taux); let c = 0, e = 0;
+  for (let i = 0; i < bip.length; i++) { c += (son[l + i] || 0) * bip[i]; e += bip[i] * bip[i]; }
+  return Math.abs(c / e);
 }
 
 // Joue des bips, les réécoute au micro et renvoie le retard aller-retour (s), ou null.

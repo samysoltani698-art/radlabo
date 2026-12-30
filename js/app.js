@@ -5,7 +5,7 @@ import * as micro from './micro.js';
 import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { FORMATS, exporter } from './export.js';
-import { NOTES } from './autotune.js';
+import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
 import { trouverTempo } from './tempo.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
@@ -334,6 +334,11 @@ async function commencer() {
   garderEcran(true);
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
   p.retard = lireCalage() ?? moteur.retardEstime();
+  if (direct) {
+    p.piste.accord = direct.niveau;
+    try { await p.micro.ecouter(reglageDirect(direct.niveau, direct.fuite), a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
+    if (prise !== p) return;
+  }
   try {
     p.depart = await moteur.jouer(projet.pistes, sons, depuis, p.compte * temps + .15);
     if (prise !== p) return;
@@ -409,6 +414,7 @@ async function finirPrise(raison) {
   const max = tout.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   const { garde, niveau } = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise);
   ranger(p);
+  if (p.piste.accord) { dire('Je règle ta voix…', 0); await rafraichirAccord(); }
   if (!garde) return dire('Prise chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
   if (niveau < 1e-4) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
   if (raison) return dire(raison, 5000);
@@ -928,6 +934,7 @@ async function rafraichirAccord() {
 }
 let compare = false;
 function finComparer() {
+  arreterEssai(); delete $('panneau').dataset.direct;
   moteur.jouerApart(null);
   if (!compare) return;
   compare = false; comparerVoix(false);
@@ -946,6 +953,76 @@ async function chercherCle() {
   const cents = r?.cents || 0, choix = (r?.choix || []).map(c => ({ note: c.note, gamme: c.gamme, cents })), groupe = c => (c.note + (c.gamme === 'mineur' ? 3 : 0)) % 12;
   if (ecrite) choix.unshift({ ...ecrite, cents });
   return { ecrite: !!ecrite, sur: !!ecrite || r.sur, choix: choix.filter((c, i) => choix.findIndex(d => groupe(d) === groupe(c)) === i).slice(0, 3) };
+}
+
+// Au premier réglage, choisit une tonalité ; renvoie l'explication à afficher.
+async function assurerCle() {
+  if (projet.cle) return '';
+  const pr = projet; let r = null;
+  try { r = await chercherCle(); } catch (e) { console.warn(e); }
+  if (pr.cle) return '';
+  pr.cle = r ? r.choix[0] : { note: 0, gamme: 'toutes', cents: 0 };
+  return !r ? 'Sans prod, je corrige vers la note la plus proche.' : r.ecrite ? `Ta prod est en ${nomCle(pr.cle)}, c'est écrit dans son nom.` : `Je pense que ta prod est en ${nomCle(pr.cle)}. ${r.sur ? 'Écoute pour vérifier.' : 'Pas certain : essaie aussi les autres propositions.'}`;
+}
+
+/* ---------- autotune en direct ---------- */
+const CALCUL = .005; // retard ajouté par la correction, en secondes
+let direct = null; // { niveau, fuite } : choisi pour les prochaines prises, oublié à la fermeture par sécurité
+let essai = null; // le micro ouvert pendant l'essai
+const reglageDirect = (niveau, fuite) => {
+  const { note, gamme, cents } = reglageDe({}, projet.cle), permises = Array(12).fill(0), v = { leger: [.8, .12], moyen: [1, .03], fort: [1, 0] }[niveau];
+  for (const i of GAMMES[gamme]) permises[(i + note) % 12] = 1;
+  return { permises, cents, force: v[0], vitesse: v[1], fuite, max: fuite ? Math.min(60, .3 / fuite) : 60 };
+};
+const ALERTES = { fuite: 'Ton micro entend le son : branche des écouteurs filaires.', siffle: 'Ça allait siffler, j\'ai coupé. Vérifie tes écouteurs.' };
+function arreterEssai() { if (!essai) return; essai.fermer(); essai = null; garderEcran(false); }
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (!direct && !essai) return;
+  arreterEssai(); direct = null; prise?.micro?.taire?.();
+  if ($('panneau').open && $('panneau').dataset.direct) $('panneau').close();
+  dire('Tes écouteurs ont changé : j\'ai coupé l\'autotune en direct.', 5000);
+});
+function panneauDirect(p, niveau = direct?.niveau || p.accord || 'moyen') {
+  const corps = ouvrirPanneau('En direct'), mesure = lireCalage(); $('fermer').textContent = 'Fermer'; $('panneau').dataset.direct = 1;
+  $('ecouter').hidden = false; boucler = true;
+  texte(corps, 'Tu t\'entends corrigé <b>pendant</b> que tu chantes. Il faut des <b>écouteurs filaires</b> : au haut-parleur ça siffle, et en Bluetooth le retard est trop grand.');
+  const ms = mesure === null ? null : Math.round((mesure + CALCUL) * 1000), d = document.createElement('div'); d.className = 'retard';
+  if (ms === null) d.innerHTML = '<b>?</b><span>Fais d\'abord la mesure avec les bips (onglet Calage).</span>';
+  else { d.dataset.v = ms <= 40 ? 'bon' : ms <= 65 ? 'moyen' : 'long'; d.innerHTML = `<b>${ms} ms</b><span>${ms <= 40 ? 'Retard faible : ça devrait être confortable.' : ms <= 65 ? 'Retard sensible : tu entendras un léger écho.' : 'Retard long : ta voix te reviendra en écho. Essaie, mais ce sera sans doute gênant.'}</span>`; }
+  corps.append(d);
+  const g = document.createElement('div'); g.className = 'styles';
+  const montrer = () => {
+    [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', NOMS_NIVEAUX[i + 1][0] === niveau));
+    go.textContent = essai ? 'Arrêter l\'essai' : 'Écouteurs branchés : essayer'; go.classList.toggle('or', !essai);
+    garder.hidden = !essaye && !direct; garder.textContent = direct ? 'Ne plus l\'utiliser' : 'L\'utiliser pour mes prises';
+  };
+  for (const [n, nom] of NOMS_NIVEAUX.slice(1)) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => { niveau = n; if (direct) direct.niveau = n; essai?.reglerDirect(reglageDirect(n, fuite)); montrer(); }; g.append(b); }
+  corps.append(g);
+  let essaye = false, fuite = direct?.fuite || 0;
+  const note = texte(corps, ''); note.className = 'etat'; note.setAttribute('role', 'status');
+  const fin = t => { arreterEssai(); note.textContent = t || ''; montrer(); };
+  const go = bouton(corps, '', '', async () => {
+    if (essai) return fin();
+    moteur.reveiller().catch(() => {});
+    pause(); go.disabled = true; note.textContent = 'Je vérifie tes écouteurs : ne parle pas…';
+    try {
+      await assurerCle(); valider();
+      const m = await micro.ouvrirMicro();
+      if (!go.isConnected || !$('panneau').open) return m.fermer();
+      essai = m; garderEcran(true); m.surPerte = () => fin('Le micro s\'est coupé.');
+      fuite = await micro.mesurerFuite(m);
+      if (essai !== m) return;
+      await m.ecouter(reglageDirect(niveau, fuite), a => { essaye = false; direct = null; fin(ALERTES[a]); }, x => { note.innerHTML = x.ecart === null || x.note === null ? 'Chante une note longue…' : `Tu chantes vers <b>${NOTES[((x.note % 12) + 12) % 12]}</b>`; });
+      if (essai !== m) return;
+      m.blocs.push = () => 0; // pendant l'essai, rien n'est gardé
+      essaye = true; note.textContent = 'Chante une note longue…';
+    } catch (e) { fin(erreurMicro(e)); }
+    finally { go.disabled = false; montrer(); }
+  });
+  const garder = bouton(corps, '', '', () => { direct = direct ? null : { niveau, fuite }; montrer(); dire(direct ? 'Tu t\'entendras corrigé à la prochaine prise.' : 'Autotune en direct coupé.', 3000); });
+  texte(corps, 'Ta prise reste enregistrée <b>sans</b> effet : tu pourras changer de niveau après.');
+  bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
+  montrer();
 }
 
 const NOMS_NIVEAUX = [['', 'Désactivé', 'Ta voix telle quelle'], ['leger', 'Léger', 'Discret, naturel'], ['moyen', 'Moyen', 'Ça s\'entend'], ['fort', 'Fort', 'Effet robot']];
@@ -969,16 +1046,8 @@ function reglageAccord(p, corps) {
     if (compare) finComparer();
     montrer();
     etat.textContent = n ? 'Je règle ta voix…' : '';
-    let info = '';
-    if (n && !projet.cle) {
-      const pr = projet; let r = null;
-      try { r = await chercherCle(); } catch (e) { console.warn(e); }
-      if (pr !== projet) return;
-      if (!pr.cle) {
-        pr.cle = r ? r.choix[0] : { note: 0, gamme: 'toutes', cents: 0 };
-        info = !r ? 'Sans prod, je corrige vers la note la plus proche.' : r.ecrite ? `Ta prod est en ${nomCle(pr.cle)}, c'est écrit dans son nom.` : `Je pense que ta prod est en ${nomCle(pr.cle)}. ${r.sur ? 'Écoute pour vérifier.' : 'Pas certain : essaie aussi les autres propositions.'}`;
-      }
-    }
+    const pr = projet, info = n ? await assurerCle() : '';
+    if (pr !== projet) return;
     if (await rafraichirAccord()) { etat.textContent = info; montrer(); }
   };
   for (const [n, nom, detail] of NOMS_NIVEAUX) {
@@ -987,6 +1056,7 @@ function reglageAccord(p, corps) {
   }
   const cle = document.createElement('button'); cle.className = 'pilule grand cle'; cle.innerHTML = '<span>Tonalité</span><b></b>'; cle.onclick = () => panneauCle(p);
   corps.append(cle);
+  bouton(corps, 'En direct dans mes écouteurs', '', () => panneauDirect(p));
   bouton(corps, 'Apprendre à l\'utiliser', '', () => tutoriel(p));
   montrer();
 }

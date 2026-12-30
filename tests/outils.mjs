@@ -40,6 +40,10 @@ export const fauxMicro = () => {
     const d = ac.createDelay(1), g = ac.createGain(), s = ac.createMediaStreamDestination();
     d.delayTime.value = faux.retard; g.gain.value = faux.mode === 'sourd' ? 0 : faux.gain;
     relier.call(melange, d); relier.call(d, g); relier.call(g, s);
+    if (faux.chant) { // une vraie « personne » chante dans le micro, en boucle
+      const { voixExemple } = await import('/js/autotune.js'), x = voixExemple(ac.sampleRate), b = ac.createBuffer(1, x.length, ac.sampleRate), v = ac.createBufferSource(), n = ac.createGain();
+      b.copyToChannel(x, 0); v.buffer = b; v.loop = true; n.gain.value = faux.chant; relier.call(v, n); relier.call(n, s); v.start(ac.currentTime + (faux.attente || 0));
+    }
     faux.piste = s.stream.getAudioTracks()[0];
     return s.stream;
   };

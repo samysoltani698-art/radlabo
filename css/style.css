@@ -107,6 +107,9 @@ label.carte.principale{background:linear-gradient(100deg,var(--or),var(--or-clai
 .niveaux button{min-height:70px;padding:8px;border-radius:18px;background:var(--foret);font-size:13px;font-weight:500}
 .niveaux b{display:block;font:600 19px/1.3 var(--titre)}
 .niveaux [aria-pressed=true]{background:var(--or);color:#171104}
+#panneau-corps [hidden]{display:none!important}
+.retard{display:flex;align-items:center;gap:16px;margin-top:16px;padding:14px 18px;border-radius:20px;background:var(--noir);font-size:15px}
+.retard b{flex:none;font:600 27px/1 var(--titre);color:var(--gris)}.retard[data-v=bon] b{color:var(--feuille)}.retard[data-v=moyen] b{color:var(--or-clair)}.retard[data-v=long] b{color:#ff8d7f}
 .etat:empty{display:none}
 .cle{justify-content:space-between;padding:0 20px}.cle span{color:var(--gris)}.cle b{font:600 19px/1 var(--titre);color:var(--or-clair)}
 .notes{grid-template-columns:repeat(4,1fr)}.exemples{grid-template-columns:repeat(4,1fr)}
