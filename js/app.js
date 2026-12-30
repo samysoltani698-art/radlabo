@@ -4,6 +4,7 @@ import * as stockage from './stockage.js';
 import * as micro from './micro.js';
 import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
+import { FORMATS, exporter } from './export.js';
 import { trouverTempo } from './tempo.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
@@ -148,7 +149,7 @@ async function nommer(pr) {
   for (let n = 2; pris.has(nom); n++) nom = `${base} (${n})`;
   return nom;
 }
-function montrerNom() { $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
+function montrerNom() { $('exporter').hidden = accueil || !duree(); $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
 
 function changerDeProjet(pr) {
   projet = pr; present = photo(); metro = false; reglerMetro(); passe = []; futur = [];
@@ -649,6 +650,58 @@ $('annuler').onclick = annuler; $('retablir').onclick = retablir;
 $('couper').onclick = couper; $('effacer').onclick = effacerMorceau;
 $('plus').onclick = () => timeline.zoomer(2); $('moins').onclick = () => timeline.zoomer(.5);
 
+/* ---------- export ---------- */
+function panneauExport() {
+  if (occupe) return;
+  pause();
+  if (projet.pistes.every(p => p.muet)) return dire('Toutes tes pistes sont muettes : il n\'y a rien à exporter.', 5000);
+  const corps = ouvrirPanneau('Exporter ton morceau'), g = document.createElement('div'); g.className = 'formats';
+  for (const [f, [nom, detail]] of Object.entries(FORMATS)) {
+    const b = document.createElement('button'); b.innerHTML = `<b>${nom}</b>${detail}`; b.className = f; b.onclick = () => lancerExport(f);
+    g.append(b);
+  }
+  corps.append(g);
+  const muettes = projet.pistes.filter(p => p.muet).length;
+  texte(corps, (muettes ? `${muettes > 1 ? 'Tes pistes muettes ne seront pas' : 'Ta piste muette ne sera pas'} dans le fichier. ` : '') + 'Ton projet reste modifiable ici.');
+}
+async function lancerExport(format) {
+  if (occupe) return;
+  occupe = true;
+  const corps = ouvrirPanneau('Je prépare ton ' + FORMATS[format][0] + '…'), arret = {};
+  $('fermer').textContent = 'Annuler';
+  corps.innerHTML = '<progress max="1" aria-label="Avancement"></progress>';
+  texte(corps, 'Garde Radlabo ouvert.');
+  const stop = () => { arret.oui = true; arret.couper?.(); };
+  $('panneau').addEventListener('close', stop, { once: true });
+  garderEcran(true);
+  let fichier = null, erreur;
+  try { fichier = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format, arret, avance: v => { corps.querySelector('progress').value = v; } }); }
+  catch (e) { erreur = e; }
+  occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop);
+  if (arret.oui) return dire('Export annulé.', 2000);
+  if (!fichier) {
+    console.warn(erreur); $('panneau').close();
+    return dire(erreur.message === 'silence' ? 'Ton morceau est silencieux : monte le volume d\'une piste.' : 'L\'export n\'a pas marché. Ferme tes autres applis et réessaie.', 6000);
+  }
+  fichierPret(fichier);
+}
+function fichierPret(fichier) {
+  const corps = ouvrirPanneau('C\'est prêt !'), url = URL.createObjectURL(fichier);
+  const a = document.createElement('audio'); a.controls = true; a.src = url; a.preload = 'metadata';
+  const nom = document.createElement('p'); nom.className = 'fichier'; nom.textContent = `${fichier.name} · ${(fichier.size / 1e6).toFixed(1).replace('.', ',')} Mo`;
+  corps.append(nom, a);
+  const partage = !!navigator.canShare?.({ files: [fichier] });
+  if (partage) {
+    bouton(corps, 'Partager ou enregistrer', 'or', async () => {
+      a.pause();
+      try { await navigator.share({ files: [fichier] }); } catch (e) { if (e.name !== 'AbortError') dire('Partage impossible. Essaie « Télécharger ».', 5000); }
+    });
+  }
+  const l = document.createElement('a'); l.className = 'pilule grand' + (partage ? '' : ' or'); l.href = url; l.download = fichier.name; l.textContent = 'Télécharger';
+  corps.append(l);
+  $('panneau').addEventListener('close', () => { a.pause(); setTimeout(() => URL.revokeObjectURL(url), 60000); }, { once: true });
+}
+
 /* ---------- tempo et métronome ---------- */
 const TEMPO = 90; // tant que rien n'est choisi
 const prod = () => projet.pistes.find(p => p.genre === 'prod' && sons.has(p.morceaux[0].son));
@@ -907,6 +960,7 @@ $('nom-projet').onclick = () => renommer(projet);
 $('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };
 $('beat').onclick = $('mon-beat').onclick = panneauBeat;
+$('exporter').onclick = panneauExport;
 $('tempo').onclick = () => panneauTempo();
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };

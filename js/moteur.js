@@ -1,7 +1,7 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
 import { adoucir } from './voix.js';
 import { souder } from './montage.js';
-import { creerTable } from './effets.js';
+import { creerTable, queue } from './effets.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
@@ -94,21 +94,29 @@ export const debutDe = (p, m) => m.debut - (p.ajust || 0);
 const gainDe = p => (p.muet ? 0 : force(p));
 
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
-function lancer(p, g, sons, depuis, quand) {
+function lancer(p, g, sons, depuis, quand, c = ac) {
   for (const m of souder(p.morceaux)) {
     const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
     if (!son || fin <= depuis) continue;
-    const saut = Math.max(0, depuis - debut), s = ac.createBufferSource();
+    const saut = Math.max(0, depuis - debut), s = c.createBufferSource();
     s.buffer = son.tampon;
     // Fondu de 3 ms aux coupes, pour éviter les « clics ».
-    const f = ac.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
+    const f = c.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
     if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
     if ((son.boucle || m.decalage + m.duree < son.tampon.duration - .001) && t1 - t0 > .008) { f.gain.setValueAtTime(1, t1 - .003); f.gain.linearRampToValueAtTime(0, t1); }
     s.connect(f).connect(g);
     if (son.boucle) { s.loop = true; s.start(t0, (m.decalage + saut) % son.boucle); s.stop(t1); } // batterie : une boucle qui tourne
     else s.start(t0, m.decalage + saut, m.duree - saut);
-    s.piste = p.id; sources.push(s);
+    if (c === ac) { s.piste = p.id; sources.push(s); }
   }
+}
+// Mixe tout le morceau d'un coup, pour l'export : mêmes effets et mêmes réglages qu'à l'écoute, sans le métronome.
+export function mixer(pistes, sons, duree) {
+  const taux = 44100, audibles = pistes.filter(p => !p.muet);
+  const c = new OfflineAudioContext(2, Math.ceil((duree + queue(pistes)) * taux), taux), l = limiteur(c), table = creerTable(c, l.entree, gainDe);
+  l.sortie.connect(c.destination);
+  for (const p of audibles) lancer(p, table.ajouter(p), sons, 0, 0, c);
+  return c.startRendering();
 }
 // Change les sons d'une piste en pleine lecture, sans coupure.
 export function remplacer(p, sons) {
