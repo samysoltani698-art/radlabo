@@ -8,12 +8,13 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/moteur.js` : le son
 - `js/micro.js`, `js/capture.worklet.js` : l'enregistrement et la mesure du retard
 - `js/voix.js` : le niveau de la voix
+- `js/timeline.js`, `js/montage.js` : la timeline, puis les règles pour couper, déplacer et effacer
 - `js/cadran.js` : le cadran circulaire
 - `js/stockage.js` : la sauvegarde sur l'appareil
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs` et `node tests/etape2.mjs` (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs` et `etape3.mjs` (Playwright et ffmpeg requis)
 2. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
 Polices Chakra Petch et Hanken Grotesk, sous licence libre OFL (voir `fonts/`).

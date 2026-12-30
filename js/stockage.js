@@ -28,6 +28,13 @@ export const lire = (magasin, id) => operation(magasin, 'readonly', s => s.get(i
 export const ecrire = (magasin, objet) => operation(magasin, 'readwrite', s => s.put(objet));
 export const effacer = (magasin, id) => operation(magasin, 'readwrite', s => s.delete(id));
 
+// Efface les sons qui ne servent plus à aucun projet (après des suppressions).
+export async function nettoyer(gardes) {
+  const projets = await operation('projets', 'readonly', s => s.getAll()), utiles = new Set(gardes);
+  for (const pr of projets) for (const p of pr.pistes) for (const m of p.morceaux) utiles.add(m.son);
+  for (const id of await operation('sons', 'readonly', s => s.getAllKeys())) if (!id.startsWith('prise-') && !utiles.has(id)) await effacer('sons', id);
+}
+
 // Morceaux d'une prise en cours, écrits au fur et à mesure pour survivre à un plantage.
 const bornes = () => IDBKeyRange.bound('prise-', 'prise-\uffff');
 export const lirePrises = () => operation('sons', 'readonly', s => s.getAll(bornes()));

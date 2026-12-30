@@ -50,7 +50,7 @@ await p.touchscreen.tap(w.x + w.width * .97, w.y + 50); await p.tap('#lecture');
 assert.equal(await p.textContent('#temps'), '0:00'); assert.equal(await p.getAttribute('#lecture', 'aria-label'), 'Lecture'); ok('arrêt et retour au début en fin de morceau');
 await p.locator('.piste button').first().tap(); await p.fill('#vol', '35'); await p.waitForTimeout(300);
 await p.screenshot({ path: join(vues, 'reglages.png') });
-await p.click('text=Couper le son'); await p.click('#fermer'); await p.waitForTimeout(600);
+await p.click('text=Rendre muette'); await p.click('#fermer'); await p.waitForTimeout(600);
 assert.equal(await p.locator('.muette').count(), 1); ok('volume et coupure du son');
 
 await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForTimeout(300);
@@ -62,7 +62,7 @@ ok('projet retrouvé, sans Internet');
 await c.setOffline(false);
 etat.swModifie = true; await p.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
 await p.waitForSelector('#maj:visible'); await Promise.all([p.waitForNavigation(), p.click('#maj')]); await p.waitForSelector('.piste'); ok('mise à jour proposée puis appliquée, projet conservé');
-for (; n; n--) { await p.waitForTimeout(200); await p.locator('.piste button').first().tap(); await p.click('text=Supprimer'); await p.click('text=Vraiment ?'); }
+for (; n; n--) { await p.waitForTimeout(200); await p.locator('.piste button').first().tap(); await p.click('text=Supprimer'); }
 await p.waitForSelector('#accueil:visible'); await p.reload(); await p.waitForTimeout(500); assert.equal(await pistes(), 0);
 const reste = await p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction('sons').objectStore('sons').count(); k.onsuccess = () => r(k.result); }; }));
 assert.equal(reste, 0); ok('suppression, sans fichier oublié');

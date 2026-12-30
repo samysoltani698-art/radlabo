@@ -1,0 +1,166 @@
+// La timeline : dessin des morceaux, zoom, sélection et déplacement au doigt.
+import { PICS_PAR_SECONDE, debutDe } from './moteur.js';
+import { toile } from './cadran.js';
+import { aimanter, poser } from './montage.js';
+
+// Anciens navigateurs : rectangle simple si les coins arrondis manquent.
+CanvasRenderingContext2D.prototype.roundRect ??= CanvasRenderingContext2D.prototype.rect;
+
+const DUREE_MINI = 3; // zoom maximum : 3 secondes à l'écran
+let app, zoom = 1, debutVue = 0, etendue = 0, geste = null;
+export let choisi = null; // identifiant du morceau sélectionné
+
+export const choisir = id => { choisi = id; };
+export function trouver(pistes, id = choisi) {
+  for (const p of pistes) for (const m of p.morceaux) if (m.id && m.id === id) return { p, m };
+  return null;
+}
+// Pendant un déplacement l'échelle est figée : sinon le morceau repousserait lui-même la fin.
+const total = () => (geste?.mode === 'morceau' ? etendue : Math.max(app.longueur(), .001));
+export const visible = () => (app.prise() ? total() : total() / zoom);
+export const depuis = () => (app.prise() ? 0 : debutVue);
+export const zoome = () => zoom;
+export const occupee = () => !!geste?.mode;
+const borner = () => { debutVue = Math.max(0, Math.min(total() - visible(), debutVue)); };
+
+export function zoomer(facteur, ancre) {
+  const x = ancre ?? app.position(), part = Math.min(1, Math.max(0, (x - debutVue) / visible())), dedans = x >= debutVue && x <= debutVue + visible();
+  zoom = Math.max(1, Math.min(Math.max(1, total() / DUREE_MINI), zoom * facteur));
+  if (zoom < 1.02) zoom = 1;
+  debutVue = x - visible() * (dedans ? part : .5);
+  borner(); dessinerTout();
+}
+export function remettreAZero() { zoom = 1; debutVue = 0; etendue = 0; choisi = null; }
+
+// Pendant la lecture zoomée, la vue suit la tête de lecture.
+export function suivre(t) {
+  if (zoom === 1 || geste || (t >= debutVue && t < debutVue + visible() * .92)) return;
+  debutVue = t - visible() * .12; borner(); dessinerTout();
+}
+
+export function dessinerPiste(p, bande) {
+  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, voix = p.genre === 'voix';
+  const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;
+  const ordre = [...p.morceaux].sort((a, b) => (a.id === choisi) - (b.id === choisi)); // le morceau choisi passe devant
+  for (const m of ordre) {
+    const debut = debutDe(p, m), x0 = (debut - v0) / parPx, x1 = (debut + m.duree - v0) / parPx;
+    if (x1 < 0 || x0 > l) continue;
+    const vu = m.id && m.id === choisi;
+    g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9);
+    g.fillStyle = vu ? (voix ? '#54411a' : '#1f5136') : voix ? '#2a210d' : '#102a1b'; g.fill();
+    const pics = direct ? enPrise.pics : app.sons.get(m.son)?.pics;
+    if (pics) {
+      g.save(); g.clip();
+      g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : voix ? '#d8ae4a' : '#5fae82';
+      const fin = Math.min(pics.length, Math.floor((m.decalage + m.duree) * PICS_PAR_SECONDE)); // rien après la coupe
+      const pas = Math.max(3 * parPx, 1 / PICS_PAR_SECONDE); // en secondes
+      for (let q = Math.floor(Math.max(0, v0 - debut) / pas); q * pas < Math.min(m.duree, v0 + span - debut); q++) {
+        let v = 0;
+        const j0 = Math.floor((q * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6), j1 = Math.max(j0 + 1, Math.floor(((q + 1) * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6));
+        for (let j = Math.max(0, j0); j < j1 && j < fin; j++) if (pics[j] > v) v = pics[j];
+        const t = Math.max(2, Math.min(1, v * k) * haut);
+        g.fillRect(x0 + q * pas / parPx, bas - (haut + t) / 2, Math.max(2, pas / parPx - 1), t);
+      }
+      g.restore();
+    }
+    if (vu) { g.lineWidth = 2; g.strokeStyle = '#f4dc9a'; g.beginPath(); g.roundRect(x0 + 1.5, 2, Math.max(1, x1 - x0 - 3), h - 4, 8); g.stroke(); }
+  }
+}
+
+function dessinerRegle() {
+  const { g, l, h } = toile(app.regle), span = visible(), v0 = depuis();
+  if (!l) return;
+  const pas = [.5, 1, 2, 5, 10, 15, 30, 60, 120].find(p => p / span * l > 44) || 240;
+  g.font = '500 12px "Chakra Petch",sans-serif'; g.textBaseline = 'middle';
+  for (let i = Math.ceil(v0 / pas); i * pas <= v0 + span; i++) {
+    const t = i * pas, x = (t - v0) / span * l;
+    g.fillStyle = '#2c6b47'; g.fillRect(x, h - 7, 1, 7);
+    if (x > l - 26) continue;
+    g.fillStyle = '#93aa9c'; g.fillText(Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + (pas < 1 ? (t % 60).toFixed(1) : t % 60), x + 4, h / 2 - 1);
+  }
+}
+
+export function dessinerTout() {
+  const bandes = app.conteneur.querySelectorAll('.bande');
+  app.pistes().forEach((p, i) => bandes[i] && dessinerPiste(p, bandes[i]));
+  dessinerRegle(); app.change();
+}
+
+export function brancherTimeline(options) {
+  app = options;
+  const doigts = new Map(), c = app.conteneur;
+  const bande = e => e.target.closest?.('.bande');
+  const instant = (e, r = geste.cadre) => depuis() + (e.clientX - r.left) / r.width * visible();
+  let boucle;
+
+  function glisser(maintenant) { // appelé à chaque image pendant un déplacement
+    if (geste?.mode !== 'morceau') return;
+    const { x, cadre, p, m, prise } = geste, bord = 26;
+    // Au bord, la vue avance d'un demi-écran par seconde (taille d'écran prise au départ).
+    const vite = geste.echelle * .5 * Math.min(.1, Math.max(0, (maintenant - (geste.vuA ?? maintenant)) / 1000));
+    geste.vuA = maintenant;
+    if (x > cadre.right - bord) { if (zoom > 1) debutVue += vite; etendue = Math.max(etendue, debutVue + visible() + (zoom > 1 ? 0 : vite)); }
+    else if (x < cadre.left + bord && debutVue > 0) debutVue = Math.max(0, debutVue - vite);
+    const decal = p.ajust || 0, vise = instant({ clientX: x }) - prise;
+    m.debut = aimanter(vise, m.duree, geste.reperes, 9 / cadre.width * visible()) + decal;
+    dessinerTout();
+    boucle = requestAnimationFrame(glisser);
+  }
+  c.addEventListener('pointerdown', e => {
+    const b = bande(e);
+    if (!b || app.occupe() || (e.pointerType === 'mouse' && e.button)) return;
+    doigts.set(e.pointerId, e.clientX);
+    if (doigts.size === 2 && geste?.mode !== 'morceau') {
+      const [a, z] = [...doigts.values()];
+      geste = { mode: 'pince', cadre: b.getBoundingClientRect(), ecart: Math.max(20, Math.abs(a - z)) };
+      return;
+    }
+    if (doigts.size > 1) return;
+    const p = app.pistes()[[...c.querySelectorAll('.bande')].indexOf(b)], cadre = b.getBoundingClientRect();
+    if (!p) return;
+    const t = instant(e, cadre), marge = 6 / cadre.width * visible();
+    const sous = p.morceaux.filter(m => t >= debutDe(p, m) - marge && t <= debutDe(p, m) + m.duree + marge);
+    const m = sous.find(x => x.id === choisi) || sous.at(-1);
+    geste = { mode: null, id: e.pointerId, cadre, p, m, x0: e.clientX, x: e.clientX, vue0: debutVue, prise: m ? t - debutDe(p, m) : 0 };
+  });
+  addEventListener('pointermove', e => {
+    if (!doigts.has(e.pointerId) || !geste) return;
+    doigts.set(e.pointerId, e.clientX);
+    if (geste.mode === 'pince') {
+      if (doigts.size < 2) return;
+      const [a, z] = [...doigts.values()], ecart = Math.max(20, Math.abs(a - z));
+      zoomer(ecart / geste.ecart, instant({ clientX: (a + z) / 2 })); geste.ecart = ecart;
+      return;
+    }
+    if (e.pointerId !== geste.id) return;
+    geste.x = e.clientX;
+    if (!geste.mode && Math.abs(e.clientX - geste.x0) > 7) {
+      if (geste.m && geste.m.id === choisi) {
+        geste.origine = geste.m.debut; geste.echelle = visible(); etendue = total(); geste.mode = 'morceau';
+        geste.reperes = [0, app.position(), ...app.pistes().flatMap(p => p.morceaux.filter(m => m !== geste.m).flatMap(m => [debutDe(p, m), debutDe(p, m) + m.duree]))];
+        app.debutGeste(); boucle = requestAnimationFrame(glisser);
+      } else geste.mode = 'vue';
+    }
+    if (geste.mode === 'vue' && zoom > 1) { debutVue = geste.vue0 - (e.clientX - geste.x0) / geste.cadre.width * visible(); borner(); dessinerTout(); }
+  });
+  const fin = e => {
+    if (!doigts.delete(e.pointerId) || !geste) return;
+    const g = geste, annule = e.type === 'pointercancel';
+    if (g.mode === 'pince') { if (!doigts.size) geste = null; return; }
+    if (e.pointerId !== g.id) return;
+    geste = null; cancelAnimationFrame(boucle);
+    if (g.mode === 'morceau') {
+      if (annule) g.m.debut = g.origine; else poser(g.p, g.m, app.nouvelId);
+      etendue = 0; borner(); app.finGeste();
+    } else if (!g.mode && !annule) {
+      choisi = g.m?.id ?? null;
+      app.toucher(instant(e, g.cadre)); dessinerTout();
+    }
+  };
+  addEventListener('pointerup', fin); addEventListener('pointercancel', fin);
+  c.addEventListener('wheel', e => {
+    const b = bande(e); if (!b || app.occupe()) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomer(Math.exp(-e.deltaY * .01), instant(e, b.getBoundingClientRect())); }
+    else if (zoom > 1 && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) { e.preventDefault(); debutVue += (e.deltaX || e.deltaY) / b.clientWidth * visible(); borner(); dessinerTout(); }
+  }, { passive: false });
+}

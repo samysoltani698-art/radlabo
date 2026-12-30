@@ -22,3 +22,25 @@ await new Promise(ok => serveur.listen(0, ok));
 export const url = `http://localhost:${serveur.address().port}/radlabo/`;
 export const sf = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
 export const fic = n => join(d, n);
+
+// Dans la page : un faux micro qui réécoute la sortie du studio, avec un retard connu.
+export const fauxMicro = () => {
+  window.faux = { retard: .18, mode: 'boucle', gain: .006 };
+  const relier = AudioNode.prototype.connect;
+  let ac, melange, muet;
+  AudioNode.prototype.connect = function (d, ...r) {
+    if (d === this.context.destination && this.context instanceof AudioContext && !(this instanceof AudioWorkletNode)) {
+      if (!melange) { ac = this.context; melange = ac.createGain(); }
+      relier.call(this, melange);
+    }
+    return relier.call(this, d, ...r);
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    if (faux.mode === 'refus') throw new DOMException('non', 'NotAllowedError');
+    const d = ac.createDelay(1), g = ac.createGain(), s = ac.createMediaStreamDestination();
+    d.delayTime.value = faux.retard; g.gain.value = faux.mode === 'sourd' ? 0 : faux.gain;
+    relier.call(melange, d); relier.call(d, g); relier.call(g, s);
+    faux.piste = s.stream.getAudioTracks()[0];
+    return s.stream;
+  };
+};

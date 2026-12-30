@@ -1,31 +1,12 @@
 // Étape 2 : enregistrement, calage, texte. Un faux micro réécoute la sortie avec un retard connu.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, fic, serveur, sf, url, vues } from './outils.mjs';
+import { chromium, fauxMicro, fic, serveur, sf, url, vues } from './outils.mjs';
 // Prod : un bip court toutes les secondes, pour mesurer le calage au millième.
 sf('-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*1000*t)*lt(mod(t,1),0.02)':d=6:s=48000", fic('bips.wav'));
 const nav = await chromium.launch(), erreurs = [], ok = t => console.log('✓', t);
 const c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-await c.addInitScript(() => {
-  window.faux = { retard: .18, mode: 'boucle', gain: .006 };
-  const relier = AudioNode.prototype.connect;
-  let ac, melange, muet;
-  AudioNode.prototype.connect = function (d, ...r) {
-    if (d === this.context.destination && this.context instanceof AudioContext && !(this instanceof AudioWorkletNode)) {
-      if (!melange) { ac = this.context; melange = ac.createGain(); }
-      relier.call(this, melange);
-    }
-    return relier.call(this, d, ...r);
-  };
-  navigator.mediaDevices.getUserMedia = async () => {
-    if (faux.mode === 'refus') throw new DOMException('non', 'NotAllowedError');
-    const d = ac.createDelay(1), g = ac.createGain(), s = ac.createMediaStreamDestination();
-    d.delayTime.value = faux.retard; g.gain.value = faux.mode === 'sourd' ? 0 : faux.gain;
-    relier.call(melange, d); relier.call(d, g); relier.call(g, s);
-    faux.piste = s.stream.getAudioTracks()[0];
-    return s.stream;
-  };
-});
+await c.addInitScript(fauxMicro);
 const p = await c.newPage();
 p.on('pageerror', e => erreurs.push(e.stack)); p.on('console', m => m.type() === 'error' && erreurs.push(m.text()));
 await p.goto(url); await p.waitForTimeout(300);
@@ -88,7 +69,7 @@ const n = await p.evaluate(async () => {
 console.log('  voix iPhone simulée :', Object.entries(n).map(([k, v]) => k + ' ' + v.toFixed(4)).join(', '));
 assert(n.fort > .13 && n.doux > .07 && n.souffle < .02 && n.max < .971); ok('voix très faible remontée malgré un choc, sans saturer');
 // À l'écoute, la voix seule doit être aussi forte que la prod seule.
-const sortie = async muette => { await p.locator('.piste button').nth(muette).tap(); await p.click('text=Couper le son'); await p.click('#fermer'); await p.tap('#debut'); await p.tap('#lecture');
+const sortie = async muette => { await p.locator('.piste button').nth(muette).tap(); await p.click('text=Rendre muette'); await p.click('#fermer'); await p.tap('#debut'); await p.tap('#lecture');
   const x = await p.evaluate(async () => { const m = await import('./js/moteur.js'); let x = 0; for (let i = 0; i < 110; i++) { x = Math.max(x, m.niveau()); await new Promise(r => setTimeout(r, 12)); } return x; });
   await p.tap('#lecture'); await p.locator('.piste button').nth(muette).tap(); await p.click('text=Remettre le son'); await p.click('#fermer'); return x; };
 const voixSeule = await sortie(0), prodSeule = await sortie(1); console.log('  sortie : voix', voixSeule.toFixed(2), '| prod', prodSeule.toFixed(2));

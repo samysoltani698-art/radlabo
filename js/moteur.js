@@ -1,5 +1,6 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
 import { adoucir } from './voix.js';
+import { souder } from './montage.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
@@ -100,14 +101,18 @@ export async function jouer(pistes, sons, depuis, dans = .06) {
     g.gain.value = gainDe(p);
     g.connect(sortie);
     gains.set(p.id, g);
-    for (const m of p.morceaux) {
+    for (const m of souder(p.morceaux)) {
       const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
       if (!son || fin <= depuis) continue;
       const saut = Math.max(0, depuis - debut);
       const s = ac.createBufferSource();
       s.buffer = son.tampon;
-      s.connect(g);
-      s.start(depart + Math.max(0, debut - depuis), m.decalage + saut, m.duree - saut);
+      // Fondu de 3 ms aux coupes, pour éviter les « clics ».
+      const f = ac.createGain(), t0 = depart + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
+      if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
+      if (m.decalage + m.duree < son.tampon.duration - .001 && t1 - t0 > .008) { f.gain.setValueAtTime(1, t1 - .003); f.gain.linearRampToValueAtTime(0, t1); }
+      s.connect(f).connect(g);
+      s.start(t0, m.decalage + saut, m.duree - saut);
       sources.push(s);
     }
   }
