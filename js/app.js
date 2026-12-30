@@ -2,6 +2,7 @@
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
+import { preparerVoix, mesurerNiveau } from './voix.js';
 import { toile, dessinerCadran, resumer, brancherCadran } from './cadran.js';
 import { preparerInstallation, preparerMisesAJour } from './installation.js';
 
@@ -90,7 +91,8 @@ async function rouvrir() {
   for (const id of new Set(p.pistes.flatMap(x => x.morceaux.map(m => m.son)))) {
     try {
       const s = await stockage.lire('sons', id), tampon = await moteur.decoder(s.octets);
-      sons.set(id, { tampon, pics: moteur.calculerPics(tampon) });
+      const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === id)), m = v?.morceaux.find(x => x.son === id);
+      sons.set(id, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, m.decalage, m.duree).son : { tampon, pics: moteur.calculerPics(tampon) });
     } catch { perdus++; }
   }
   p.texte = projet.texte || '';
@@ -192,7 +194,7 @@ function suivrePrise(total) {
     }
   }
   p.piste.morceaux = [{ debut: p.depuis, decalage: p.decalage, duree: Math.max(0, moteur.ou() - p.depuis) }];
-  p.piste.renfort = renforcer(p.pics);
+  if (p.lus !== p.vus) { p.vus = p.lus; p.zoom = grossir(p.pics); }
   if (total !== dernierTotal) { dernierTotal = total; redessiner(); }
   dessinerPiste(p.piste, $('pistes').lastElementChild.querySelector('.bande'), total);
   if (p.micro.blocs.length - p.ecrits > 5 * p.micro.taux / 2048) copieDeSecours(p);
@@ -207,11 +209,10 @@ function copieDeSecours(p) {
   }).catch(() => {}));
 }
 
-// Les micros de téléphone enregistrent bas : on remonte la voix, sans toucher à la prise.
-function renforcer(pics) {
-  const t = Array.from(pics).filter(v => v > .003).sort((a, b) => a - b);
-  if (!t.length) return 1;
-  return Math.max(1, Math.min(10, .5 / t[Math.floor(t.length * .97)], .97 / t[t.length - 1]));
+// Pour le dessin en direct : on affiche la voix comme si elle était déjà remontée.
+function grossir(pics) {
+  const { voix } = mesurerNiveau(pics);
+  return voix > 5e-4 ? Math.min(150, .5 / voix) : 1;
 }
 
 function ranger(p) { // remet l'écran au repos
@@ -240,29 +241,33 @@ async function finirPrise(raison) {
   p.micro.fermer();
   await Promise.all(p.sauvegardes);
   const max = tout.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  const garde = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise);
+  const { garde, niveau } = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise);
   ranger(p);
   if (!garde) return dire('Prise chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
-  if (max < .003) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
+  if (niveau < 1e-4) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
   if (raison) return dire(raison, 5000);
-  dire(max > .985 ? 'Prise gardée, mais ça sature : éloigne-toi un peu du micro.' : 'Prise gardée. Appuie sur lecture.', 4500);
+  dire(max > .985 && niveau > .1 ? 'Prise gardée, mais ça sature : éloigne-toi un peu du micro.' : niveau < .002 ? 'Prise gardée, mais ta voix est très faible : rapproche-toi du micro.' : 'Prise gardée. Appuie sur lecture.', 4500);
+}
+
+function chargerVoix(brut, taux, de, long) {
+  const { son, niveau } = preparerVoix(brut, taux, de, de + long);
+  const tampon = moteur.contexte().createBuffer(1, son.length, taux);
+  tampon.copyToChannel(son, 0);
+  return { son: { tampon, pics: moteur.calculerPics(tampon) }, niveau };
 }
 
 async function ajouterVoix(piste, tout, taux, debut, decalage, long) {
-  const tampon = moteur.contexte().createBuffer(1, tout.length, taux), id = nouvelId();
-  tampon.copyToChannel(tout, 0);
-  const pics = moteur.calculerPics(tampon);
-  sons.set(id, { tampon, pics });
-  piste.renfort = renforcer(pics.subarray(Math.floor(Math.max(0, decalage) * moteur.PICS_PAR_SECONDE)));
-  piste.morceaux = [{ id: nouvelId(), son: id, debut, decalage, duree: Math.min(long, tampon.duration - decalage) }];
+  const id = nouvelId(), { son, niveau } = chargerVoix(tout, taux, decalage, long);
+  sons.set(id, son);
+  piste.morceaux = [{ id: nouvelId(), son: id, debut, decalage, duree: Math.min(long, tout.length / taux - decalage) }];
   projet.pistes.push(piste);
   try {
     await stockage.ecrire('sons', { id, type: 'audio/wav', octets: micro.creerWav(micro.enEntiers(tout), taux) });
-    if (!await sauverVite()) return false;
+    if (!await sauverVite()) return { garde: false, niveau };
     await stockage.effacerPrises();
     stockage.proteger();
-    return true;
-  } catch { return false; }
+    return { garde: true, niveau };
+  } catch { return { garde: false, niveau }; }
 }
 
 // Après un plantage ou une fermeture en pleine prise, on retrouve ce qui avait été écrit.
@@ -394,7 +399,7 @@ function afficher() {
 function dessinerPiste(p, bande, total) {
   const { g, l, h } = toile(bande.querySelector('canvas'));
   g.fillStyle = p.muet ? '#2c4a39' : p === prise?.piste ? '#ff4b3a' : p.genre === 'voix' ? '#d8ae4a' : '#5fae82';
-  const bas = h - 8, haut = h - 38, parS = moteur.PICS_PAR_SECONDE, k = p.renfort || 1;
+  const bas = h - 8, haut = h - 38, parS = moteur.PICS_PAR_SECONDE, k = p === prise?.piste ? prise.zoom || 1 : 1;
   for (const m of p.morceaux) {
     const pics = p === prise?.piste ? prise.pics : sons.get(m.son)?.pics;
     if (!pics) continue;
@@ -439,11 +444,12 @@ function image(temps) {
 function reglages(p) {
   if (occupe) return;
   const corps = ouvrirPanneau(p.nom), voix = p.genre === 'voix';
-  corps.innerHTML = '<label class="reglage" for="vol">Volume<output></output></label><input id="vol" type="range" min="0" max="100"><div class="actions"><button class="pilule"></button><button class="pilule danger">Supprimer</button></div>';
+  const maxi = voix ? 200 : 100;
+  corps.innerHTML = '<label class="reglage" for="vol">Volume<output></output></label><input id="vol" type="range" min="0" max="' + maxi + '"><div class="actions"><button class="pilule"></button><button class="pilule danger">Supprimer</button></div>';
   const vol = corps.querySelector('input'), [couper, suppr] = corps.querySelectorAll('button');
   const montrer = () => {
     corps.querySelector('output').textContent = vol.value + ' %';
-    vol.style.setProperty('--v', vol.value + '%');
+    vol.style.setProperty('--v', vol.value / maxi * 100 + '%');
     couper.textContent = p.muet ? 'Remettre le son' : 'Couper le son';
   };
   vol.value = Math.round(p.volume * 100); montrer();

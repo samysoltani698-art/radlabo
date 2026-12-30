@@ -1,4 +1,6 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
+import { adoucir } from './voix.js';
+
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
 
@@ -9,6 +11,16 @@ let enLecture = false, depart = 0, position = 0;
 // Sur iPhone : « playback » s'entend même en mode silencieux, « play-and-record » ouvre le micro.
 export function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
 
+// Évite que prod et voix additionnées ne saturent, sans ajouter de retard.
+function limiteur(c) {
+  const avant = c.createGain(), forme = c.createWaveShaper(), courbe = new Float32Array(8193);
+  avant.gain.value = .25; // la courbe couvre des niveaux jusqu'à 4
+  for (let i = 0; i < courbe.length; i++) courbe[i] = adoucir((i / 4096 - 1) * 4);
+  forme.curve = courbe;
+  avant.connect(forme);
+  return { entree: avant, sortie: forme };
+}
+
 export function contexte() {
   if (ac) return ac;
   session('playback');
@@ -17,7 +29,8 @@ export function contexte() {
   analyse = ac.createAnalyser();
   analyse.fftSize = 1024;
   tampon = new Uint8Array(analyse.fftSize);
-  sortie.connect(analyse).connect(ac.destination);
+  const l = limiteur(ac);
+  sortie.connect(l.entree); l.sortie.connect(analyse).connect(ac.destination);
   return ac;
 }
 
@@ -70,8 +83,8 @@ export function clic(quand, aigu) {
   return o;
 }
 
-// « renfort » remonte une voix enregistrée trop bas ; « ajust » la décale (en secondes, positif = plus tôt).
-export const force = p => p.volume * (p.renfort || 1);
+// « ajust » décale une voix (en secondes, positif = plus tôt).
+export const force = p => p.volume;
 export const debutDe = (p, m) => m.debut - (p.ajust || 0);
 const gainDe = p => (p.muet ? 0 : force(p));
 

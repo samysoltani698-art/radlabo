@@ -7,6 +7,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/app.js` : les boutons et le projet
 - `js/moteur.js` : le son
 - `js/micro.js`, `js/capture.worklet.js` : l'enregistrement et la mesure du retard
+- `js/voix.js` : le niveau de la voix
 - `js/cadran.js` : le cadran circulaire
 - `js/stockage.js` : la sauvegarde sur l'appareil
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
