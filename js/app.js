@@ -492,7 +492,7 @@ function effacerMorceau() {
   if (!c.p.morceaux.length) projet.pistes = projet.pistes.filter(p => p !== c.p);
   timeline.choisir(null);
   apresMontage();
-  dire('Morceau effacé.', 5000, ['Annuler', annuler]);
+  dire('Morceau effacé.', 2500, ['Annuler', annuler]);
 }
 function apresMontage() { // on relance la lecture si elle tournait, pour entendre le changement
   const joue = moteur.joue(), t = moteur.ou();
@@ -534,7 +534,7 @@ function reglages(p) {
     if (moteur.joue()) pause();
     projet.pistes = projet.pistes.filter(x => x !== p);
     $('panneau').close(); apresMontage();
-    dire('Piste supprimée.', 6000, ['Annuler', annuler]);
+    dire('Piste supprimée.', 2500, ['Annuler', annuler]);
   };
 }
 
