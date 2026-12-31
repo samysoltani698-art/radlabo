@@ -1,10 +1,12 @@
 // Effets de chaque piste. Rien n'est écrit dans les sons : tout reste modifiable.
+import { ampli } from './amplis.js';
 export const NEUTRE = {
   reverb: 0, lieu: 'studio', echo: 0, vitesse: 320, retour: 38, pingpong: 0,
   graves: 0, chaleur: 0, mediums: 0, presence: 0, aigus: 0, coupeBas: 0, coupeHaut: 0, siffle: 0,
   compression: 0, saturation: 0, bits: 0, niveau: 0,
   double: 0, chorus: 0, flanger: 0, phaser: 0, balai: 0, tremolo: 0, balance: 0, hache: 0, coupes: 125, cote: 0, mouvement: 30,
   hauteur: 0, octaveBas: 0, octaveHaut: 0, quinte: 0, robot: 0, metal: 0, note: 110,
+  ampli: '', gain: 40,
 };
 export const STYLES = {
   voix: {
@@ -32,6 +34,8 @@ export const STYLES = {
     'Lo-fi': { reverb: 8, graves: 3, mediums: 2, aigus: -11 },
   },
 };
+// Le volume agit après l'ampli : baisser une guitare saturée ne la rend pas plus propre.
+const reglesDe = (p, gain) => { const e = effetsDe(p); return { ...e, avant: e.ampli ? 1 : gain(p), apres: e.ampli ? gain(p) : 1 }; };
 export const effetsDe = p => ({ ...NEUTRE, ...p.effets });
 // Les échos et hachages des presets suivent le tempo du projet : temps et tempsH sont en temps musicaux.
 export function regles(s, tempo) {
@@ -115,6 +119,7 @@ const MODULES = [
   }],
   ['saturation', u => { let n = -1; const w = u.c.createWaveShaper(); return [w, w, e => { if (n === e.saturation) return; n = e.saturation; const k = 1 + (n / 100) ** 2 * 40, z = Math.tanh(k * .25) / .25; w.curve = courbe(x => Math.tanh(k * x) / z); }]; }],
   ['bits', u => { let n = -1; const w = u.c.createWaveShaper(); return [w, w, e => { if (n === e.bits) return; n = e.bits; const q = 2 ** (8 - n / 100 * 6); w.curve = courbe(x => Math.round(x * q) / q); }]; }],
+  ['ampli', ampli, e => e.ampli],
   ['compression', u => {
     const k = u.c.createDynamicsCompressor(), g = u.c.createGain(); k.attack.value = .004; k.release.value = .14; k.knee.value = 8; k.connect(g);
     return [k, g, e => { const v = e.compression / 100, s = -14 - 22 * v, r = 1.5 + 6.5 * v, p = 1 - 1 / r; u.vers(k.threshold, s); u.vers(k.ratio, r); u.vers(g.gain, db(.6 * s * p + Math.max(0, -14 - s) * p)); }];
@@ -169,7 +174,7 @@ export function creerTable(c, sortie, gainDe) {
     for (const [cle, faire] of MODULES.slice(0, avant)) if (e[cle]) poser(faire(u, e));
     for (const [cle, type, f, q] of [...BANDES, ...BANDES_PLUS.filter(b => e[b[0]])]) { const b = u.filtre(type, f, q); poser([b, b, e => u.vers(b.gain, e[cle])]); }
     for (const [cle, faire] of MODULES.slice(avant)) if (e[cle]) poser(faire(u, e));
-    x.connect(fin).connect(sortie); suivis.push(e => u.vers(fin.gain, db(e.niveau)));
+    x.connect(fin).connect(sortie); suivis.push(e => u.vers(fin.gain, db(e.niveau) * e.apres));
     if (e.reverb) { const g = c.createGain(); g.gain.value = 0; fin.connect(g).connect(versReverb(e.lieu)); suivis.push(e => u.vers(g.gain, (e.reverb / 100) ** 1.4 * 1.6)); moteurs.push(g); }
     if (e.echo) {
       const g = c.createGain(), somme = c.createGain(), retour = c.createGain(), bas = u.filtre('lowpass', 3800), haut = u.filtre('highpass', 220), d = c.createDelay(1.1), ds = [d]; g.gain.value = 0;
@@ -184,16 +189,16 @@ export function creerTable(c, sortie, gainDe) {
     return { tete, fin, forme: forme(e), regler, fermer() { for (const m of moteurs) { try { m.stop?.(); } catch {} m.disconnect(); } tete.disconnect(); fin.disconnect(); } };
   }
   function ajouter(p) {
-    const e = effetsDe(p), entree = c.createGain(), s = { entree, chaine: chaine(e) };
-    entree.gain.value = gainDe(p); entree.connect(s.chaine.tete);
+    const e = reglesDe(p, gainDe), entree = c.createGain(), s = { entree, chaine: chaine(e) };
+    entree.gain.value = e.avant; entree.connect(s.chaine.tete);
     pistes.set(p.id, s);
     return entree;
   }
   function regler(p) {
     const s = pistes.get(p.id);
     if (!s) return;
-    const e = effetsDe(p);
-    s.entree.gain.setTargetAtTime(gainDe(p), c.currentTime, .02);
+    const e = reglesDe(p, gainDe);
+    s.entree.gain.setTargetAtTime(e.avant, c.currentTime, .02);
     if (s.chaine.forme === forme(e)) return s.chaine.regler(e);
     const vieille = s.chaine; // un effet apparaît ou disparaît : on passe à une nouvelle chaîne, en fondu
     s.chaine = chaine(e); s.entree.connect(s.chaine.tete);

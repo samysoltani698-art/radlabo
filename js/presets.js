@@ -1,9 +1,11 @@
 // Catalogue de presets. temps / tempsH : durées en temps musicaux, calées sur le tempo du projet. accord : niveau d'autotune.
 // Les « façon … » sont des réglages originaux, inspirés de guides publics. Aucun lien avec les artistes.
 import { NIVEAUX } from './presets-niveaux.js';
+import { PRESETS_GUITARE, PRESETS_BASSE } from './amplis.js';
 const V = { coupeBas: 110, compression: 50, siffle: 30 }; // la base d'une voix propre
 const v = s => ({ ...V, ...s });
 export const RAYONS = {
+  'Amplis guitare': { ampli: 'guitare', presets: PRESETS_GUITARE }, 'Amplis basse': { ampli: 'basse', presets: PRESETS_BASSE },
   'Rap US': { voix: true, presets: {
     'Travis Scott': v({ accord: 'fort', reverb: 42, lieu: 'salle', echo: 24, temps: .75, pingpong: 1, saturation: 18, double: 45, octaveBas: 16, chaleur: -2, presence: 2, aigus: 3 }),
     'Playboi Carti': v({ accord: 'fort', coupeBas: 125, reverb: 40, lieu: 'salle', echo: 18, vitesse: 352, saturation: 32, compression: 55, presence: 4, aigus: 3 }),

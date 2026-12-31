@@ -2,6 +2,7 @@
 import { mixer } from './moteur.js';
 import { effetsDe, NEUTRE, pareils } from './effets.js';
 import { MASTERS } from './maitre.js';
+const chante = p => p.genre === 'voix' && !p.corde; // une guitare enregistrée au micro n'est pas une voix
 
 const souffler = () => new Promise(ok => setTimeout(ok));
 function filtrer(x, t, type, f, g, q) {
@@ -34,7 +35,7 @@ function passage(pistes, sons, duree) {
   let mieux = 0, ou = 0;
   for (let t = 0; t <= duree - long; t += 2) {
     let v = 0;
-    for (const p of pistes) { let s = 0; for (const m of p.morceaux) { const a = Math.max(t, m.debut), b = Math.min(t + long, m.debut + m.duree); s += Math.max(0, b - a); } v += Math.min(s, long) * (p.genre === 'voix' ? 2 : 1); }
+    for (const p of pistes) { let s = 0; for (const m of p.morceaux) { const a = Math.max(t, m.debut), b = Math.min(t + long, m.debut + m.duree); s += Math.max(0, b - a); } v += Math.min(s, long) * (chante(p) ? 2 : 1); }
     if (v > mieux + .01) { mieux = v; ou = t; }
   }
   return [ou, long];
@@ -58,10 +59,10 @@ export async function mixerPourMoi({ pistes, sons, duree, style = 'Équilibré',
     mesures.set(p, { L: sonie(c, b.sampleRate), corps: bande(x, b.sampleRate, 300, 1), clarte: bande(x, b.sampleRate, 3000, .8), souffle: bande(x, b.sampleRate, 7500, 1) });
     avance((i + 1) / (actives.length + 2)); await souffler(); if (arret.oui) return null;
   }
-  const voix = actives.filter(p => p.genre === 'voix' && Number.isFinite(mesures.get(p).L)), fonds = actives.filter(p => p.genre !== 'voix' && Number.isFinite(mesures.get(p).L));
+  const voix = actives.filter(p => chante(p) && Number.isFinite(mesures.get(p).L)), fonds = actives.filter(p => !chante(p) && Number.isFinite(mesures.get(p).L));
   const longueur = p => p.morceaux.reduce((s, m) => s + m.duree, 0), chef = [...voix].sort((a, b) => longueur(b) - longueur(a))[0];
   const cibles = new Map(); let cote = -1;
-  for (const p of fonds) cibles.set(p, p.bruit ? -21 : p.genre === 'instrument' ? (fonds.some(x => x.genre === 'prod' && !x.bruit) ? -22 : -19) : p.genre === 'batterie' && fonds.some(x => x.genre === 'prod' && !x.bruit) ? -19 : -17.5);
+  for (const p of fonds) cibles.set(p, p.bruit ? -21 : p.genre === 'instrument' || p.corde ? (fonds.some(x => x.genre === 'prod' && !x.bruit) ? -22 : -19) : p.genre === 'batterie' && fonds.some(x => x.genre === 'prod' && !x.bruit) ? -19 : -17.5);
   for (const p of voix) {
     // Une voix posée en même temps que la principale est une doublure : plus discrète, et sur le côté.
     const doublure = p !== chef && p.morceaux.reduce((s, m) => s + present(chef, m.debut, m.debut + m.duree), 0) > longueur(p) * .5;

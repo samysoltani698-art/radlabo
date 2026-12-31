@@ -9,7 +9,7 @@ const { INSTRUMENTS, caler, rendrePrise, note, notesDe, accordsDe } = await impo
 const essai = { a: 1, tempo: 120, premier: 0, duree: 3, notes: [[60, .02, .3], [64, .49, .3], [67, .77, .1]] };
 assert.deepEqual(caler(essai, 16).map(n => +n[1].toFixed(4)), [0, .5, .75]); assert.deepEqual(caler(essai, 0).map(n => n[1]), [.02, .49, .77]); assert(caler({ ...essai, notes: [[30, 0, 2], [32, .5, 1]] }, 0, true)[0][2] === .5);
 assert.deepEqual(notesDe({ note: 9, gamme: 'mineur' }, 48, 8), [57, 59, 60, 62, 64, 65, 67, 69]); assert.deepEqual(accordsDe({ note: 0, gamme: 'majeur' }, 60).map(a => a.genre), ['majeur', 'mineur', 'mineur', 'majeur', 'majeur', 'mineur', 'dim', 'majeur']);
-for (const [n, i] of Object.entries(INSTRUMENTS)) { const d = await rendrePrise(essai, n, 16), k = note(n, i.bas); assert(d.length === 132300 && d.every(Number.isFinite), n); const s = Math.sqrt(k.slice(0, 35280).reduce((a, v) => a + v * v, 0) / 35280); assert(s > .03 && s < .2, n + ' ' + s); } ok('26 instruments, calage, gammes et accords');
+for (const [n, i] of Object.entries(INSTRUMENTS)) { const d = await rendrePrise(essai, n, 16), k = note(n, i.bas); assert(d.length === 132300 && d.every(Number.isFinite), n); const s = Math.sqrt(k.slice(0, 35280).reduce((a, v) => a + v * v, 0) / 35280); assert(s > .03 && s < .2, n + ' ' + s); } ok('34 instruments, calage, gammes et accords');
 
 const nav = await chromium.launch(), erreurs = [], c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true }), p = await c.newPage();
 p.on('pageerror', e => erreurs.push(e.stack)); p.on('console', m => m.type() === 'error' && erreurs.push(m.text())); await p.goto(url); await p.waitForTimeout(300);

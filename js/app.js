@@ -2,7 +2,7 @@
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
-import { STYLES, NEUTRE, NOMS_LIEUX, effetsDe, pareils, regles, queue } from './effets.js';
+import { STYLES, NEUTRE, NOMS_LIEUX, effetsDe, pareils, regles, queue, creerTable } from './effets.js';
 import { RAYONS } from './presets.js';
 import { MASTERS, PLAT } from './maitre.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
@@ -11,7 +11,8 @@ import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etir
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
 import { actif as communauteActive, creerCommunaute } from './communaute.js';
-import { INSTRUMENTS as SONS_JEU, FAMILLES, instrumentDe, note, rendrePrise, notesDe, accordsDe } from './instruments.js';
+import { INSTRUMENTS as SONS_JEU, FAMILLES, instrumentDe, note, rendrePrise, notesDe, accordsDe, accordGuitare, GRATTE } from './instruments.js';
+import { AMPLIS, PRESETS_GUITARE, PRESETS_BASSE, preparerCorde } from './amplis.js';
 import { creerAtelier } from './atelier.js';
 import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './compo.js';
 import { creerBoucles } from './boucles.js';
@@ -387,7 +388,7 @@ async function ouvrir(id) {
       const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
       // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
       const plage = v?.plages?.[idSon]; if (v && !plage && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
-      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...(plage || v.plage)).son : { tampon, pics: moteur.calculerPics(tampon) });
+      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...(plage || v.plage), v.corde).son : { tampon, pics: moteur.calculerPics(tampon) });
     } catch { perdus++; }
   }
   if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
@@ -467,6 +468,7 @@ const ROLES = {
   'Ad-libs': ['Les petits cris et réponses', .65, { coupeBas: 160, reverb: 18, echo: 22, cote: 30 }], 'Doublure': ['Le même texte, rechanté dessous', .5, { coupeBas: 140, reverb: 10, cote: 25 }], 'Harmonie': ['La même mélodie, plus haut ou plus bas', .55, { coupeBas: 150, reverb: 26, cote: 35 }], 'Parlé': ['Intro, interlude, message', .9, { coupeBas: 90, reverb: 6 }],
 };
 let armee = null; // la piste qui recevra la prochaine prise
+const chante = p => p.genre === 'voix' && !p.corde; // une guitare ou une basse au micro n'est pas une voix
 const pisteArmee = () => projet.pistes.find(p => p.id === armee && p.genre === 'voix');
 function creerRole(role) {
   const n = projet.pistes.filter(p => p.role === role).length, [, volume, e] = ROLES[role];
@@ -481,7 +483,7 @@ function panneauPiste() {
 }
 function reglageRole(p, corps) {
   const cible = armee === p.id, b = bouton(corps, cible ? 'Ne plus enregistrer ici' : 'Enregistrer sur cette piste', cible ? '' : 'or', () => { armee = cible ? null : p.id; $('panneau').close(); afficher(); dire(cible ? 'Ta prochaine prise créera une nouvelle piste.' : `Ta prochaine prise ira sur ${p.nom}.`, 3000); }); b.id = 'armer';
-  texte(corps, '<b>Rôle de la piste</b>'); puces(corps, Object.keys(ROLES), p.role, r => { p.role = r; const n = projet.pistes.filter(x => x !== p && x.role === r).length; p.nom = n ? `${r} ${n + 1}` : r; $('panneau-titre').textContent = p.nom; valider(); afficher(); });
+  if (p.corde) return; texte(corps, '<b>Rôle de la piste</b>'); puces(corps, Object.keys(ROLES), p.role, r => { p.role = r; const n = projet.pistes.filter(x => x !== p && x.role === r).length; p.nom = n ? `${r} ${n + 1}` : r; $('panneau-titre').textContent = p.nom; valider(); afficher(); });
 }
 
 async function commencer() {
@@ -511,12 +513,12 @@ async function commencer() {
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
   p.retard = retardConnu();
   p.piste.cale = p.retard;
-  if (prefs.propre && !p.piste.propre) p.piste.propre = prefs.propre;
+  if (prefs.propre && !p.piste.propre && !p.piste.corde) p.piste.propre = prefs.propre;
   if (prefs.accord && !cible) p.piste.accord = prefs.accord;
   if (prefs.metro && projet.tempo && !metro) { p.metro = metro = true; reglerMetro(); }
   if (direct) {
-    if (direct.niveau) p.piste.accord = direct.niveau;
-    try { await p.micro.ecouter({ ...reglageDirect(direct.niveau, direct.fuite), ...retourActuel() }, a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
+    const niveauDirect = p.piste.corde ? '' : direct.niveau; if (niveauDirect) p.piste.accord = niveauDirect;
+    try { await p.micro.ecouter({ ...reglageDirect(niveauDirect, direct.fuite), ...retourActuel() }, a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
     if (prise !== p) return;
   }
   try {
@@ -554,7 +556,7 @@ function copieDeSecours(p) {
   const n = p.ecrits, blocs = p.micro.blocs.slice(n);
   p.ecrits += blocs.length;
   p.sauvegardes.push(stockage.ecrire('sons', {
-    id: `prise-${p.id}-${String(n).padStart(6, '0')}`, projet: projet.id, taux: p.micro.taux, nom: p.piste.nom,
+    id: `prise-${p.id}-${String(n).padStart(6, '0')}`, projet: projet.id, taux: p.micro.taux, nom: p.piste.nom, corde: p.piste.corde,
     debut: p.depuis, decalage: p.decalage, entiers: micro.enEntiers(micro.assembler(blocs)),
   }).catch(() => {}));
 }
@@ -600,18 +602,19 @@ async function finirPrise(raison) {
   if (niveau < 1e-4) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
   if (raison) return dire(raison, 5000);
   if (prefs.casque === 'bt' && niveau >= .002) { const v = projet.pistes.includes(p.piste) ? p.piste : p.cible; return dire('Prise gardée. Ta voix est décalée ?', 7000, ['Caler', () => { reglages(v, 'calage'); lire(); }]); }
+  if (p.piste.corde) return dire(max > .985 ? 'Prise gardée, mais ça sature : baisse le volume ou éloigne le micro.' : niveau < .002 ? 'Prise gardée, mais très faible : rapproche le micro.' : 'Prise gardée. Choisis ton ampli.', 5000, ['Ampli', () => { reglages(projet.pistes.includes(p.piste) ? p.piste : p.cible, 'effets'); lire(); }]);
   dire(max > .985 && niveau > .1 ? 'Prise gardée, mais ça sature : éloigne-toi un peu du micro.' : niveau < .002 ? 'Prise gardée, mais ta voix est très faible : rapproche-toi du micro.' : 'Prise gardée. Appuie sur lecture.', 4500);
 }
 
-function chargerVoix(brut, taux, de, long) {
-  const { son, niveau } = preparerVoix(brut, taux, de, de + long);
+function chargerVoix(brut, taux, de, long, corde) {
+  const { son, niveau } = (corde ? preparerCorde : preparerVoix)(brut, taux, de, de + long);
   const tampon = moteur.contexte().createBuffer(1, son.length, taux);
   tampon.copyToChannel(son, 0);
   return { son: { tampon, pics: moteur.calculerPics(tampon) }, niveau };
 }
 
 async function ajouterVoix(piste, tout, taux, debut, decalage, long, cible) {
-  const id = nouvelId(), { son, niveau } = chargerVoix(tout, taux, decalage, long);
+  const id = nouvelId(), { son, niveau } = chargerVoix(tout, taux, decalage, long, piste.corde);
   sons.set(id, son);
   piste.plage = [decalage, long];
   piste.morceaux = [{ id: nouvelId(), son: id, debut, decalage, duree: Math.min(long, tout.length / taux - decalage) }];
@@ -639,10 +642,10 @@ async function recuperer(idProjet) {
     const bouts = await stockage.lirePrises();
     if (!bouts.length || prise) return;
     if (accueil && idProjet) projet.id = idProjet; // première prise d'un projet jamais sauvegardé
-    const id = bouts.at(-1).id.slice(0, -7), b = bouts.filter(x => x.id.startsWith(id)), { taux, debut, decalage, nom } = b[0];
+    const id = bouts.at(-1).id.slice(0, -7), b = bouts.filter(x => x.id.startsWith(id)), { taux, debut, decalage, nom, corde } = b[0];
     const tout = Float32Array.from(micro.assembler(b.map(x => x.entiers)), v => v / 32767), long = tout.length / taux - decalage;
     if (long < .3) return await stockage.effacerPrises();
-    await ajouterVoix({ id: nouvelId(), genre: 'voix', nom: nom + ' (récupérée)', volume: 1, muet: false, ajust: 0 }, tout, taux, debut, decalage, long);
+    await ajouterVoix({ id: nouvelId(), genre: 'voix', nom: nom + ' (récupérée)', volume: 1, muet: false, ajust: 0, ...(corde ? { ...creerCorde(corde), nom: nom + ' (récupérée)' } : {}) }, tout, taux, debut, decalage, long);
     accueil = false; afficher();
     dire('J\'ai récupéré ta dernière prise, interrompue.', 5000);
   } catch {}
@@ -787,7 +790,7 @@ function afficher() {
   $('mots').readOnly = !!prise;
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
-  const uneVoix = projet.pistes.some(p => p.genre === 'voix');
+  const uneVoix = projet.pistes.some(chante);
   $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre));
   $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
@@ -800,7 +803,7 @@ function afficher() {
   for (const p of prise ? [...projet.pistes.filter(x => x !== prise.cible || x.morceaux.length), prise.piste] : projet.pistes) {
     const voix = p.genre === 'voix', beat = p.genre === 'batterie', d = document.createElement('div');
     const jeuP = p.genre === 'instrument'; d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : jeuP ? ' instrument' : p.compo ? ' compo' : '') + (p.muet ? ' muette' : '');
-    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : p.compo ? '#i-atelier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
+    d.innerHTML = '<button><svg><use href="' + (p.corde || (jeuP && cordeDe(p)) ? '#i-guitare' : voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : p.compo ? '#i-atelier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
     d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? p.role || 'Voix' : beat ? 'Batterie' : jeuP ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'FX' : 'Prod';
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
     d.classList.toggle('armee', voix && p.id === armee && !prise); if (voix && !p.morceaux.length && !prise) d.classList.add('libre');
@@ -1209,7 +1212,7 @@ async function accorder(p, cle) {
 }
 // Prépare la version nettoyée de chaque prise, à partir de l'enregistrement d'origine.
 async function nettoyerPiste(p) {
-  if (p.genre !== 'voix' || !p.propre) return;
+  if (!chante(p) || !p.propre) return;
   for (const id of new Set(p.morceaux.map(m => m.son))) {
     const son = sons.get(id); if (!son || son.propre?.force === p.propre) continue;
     const s = await stockage.lire('sons', id); if (!s) continue;
@@ -1461,7 +1464,7 @@ function lireLecons(LECONS, retour, n = 0) {
 /* ---------- nettoyer le son ---------- */
 const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Naturel'], ['studio', 'Studio', 'Rattrape le micro'], ['fort', 'Fort', 'Pièce bruyante']];
 function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
-  if (occupe) return; const lot = () => (piste ? [piste] : projet.pistes.filter(p => p.genre === 'voix' && p.morceaux.length)), tous = lot();
+  if (occupe) return; const lot = () => (piste ? [piste] : projet.pistes.filter(p => chante(p) && p.morceaux.length)), tous = lot();
   if (!tous.length) return dire('Enregistre ta voix d\'abord, puis reviens la nettoyer.');
   const corps = ouvrirPanneau('Nettoyer le son'); $('ecouter').hidden = false;
   texte(corps, '<b>Doux</b> enlève le souffle et les petits bruits. <b>Studio</b> corrige aussi le son d\'un micro moyen : voix sourde, nasillarde ou irrégulière. Ta prise d\'origine reste intacte.');
@@ -1490,20 +1493,20 @@ function reglages(p, choix = onglet) {
   if (occupe) return;
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
   const beat = p.genre === 'batterie';
-  if (((choix === 'calage' || choix === 'accord') && !voix) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
+  if ((choix === 'calage' && !voix) || (choix === 'accord' && !chante(p)) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
   boucler = choix === 'rythme';
   onglet = choix;
   $('ecouter').hidden = false;
   const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
   for (const [cle, nom] of Object.entries(ONGLETS)) {
-    if (((cle === 'calage' || cle === 'accord') && !voix) || (cle === 'rythme' && !beat) || (cle === 'son' && !p.prises)) continue;
+    if ((cle === 'calage' && !voix) || (cle === 'accord' && !chante(p)) || (cle === 'rythme' && !beat) || (cle === 'son' && !p.prises)) continue;
     const b = document.createElement('button');
     b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
     b.onclick = () => reglages(p, cle);
     o.append(b);
   }
   const page = document.createElement('div');
-  if (voix && p.morceaux.length) bouton(corps, p.propre === 'studio' ? 'Qualité studio ✓' : p.propre ? 'Son nettoyé ✓' : 'Nettoyer le son', p.propre ? '' : 'or', () => panneauPropre(p)).id = 'propre-piste';
+  if (chante(p) && p.morceaux.length) bouton(corps, p.propre === 'studio' ? 'Qualité studio ✓' : p.propre ? 'Son nettoyé ✓' : 'Nettoyer le son', p.propre ? '' : 'or', () => panneauPropre(p)).id = 'propre-piste';
   if (p.compo) bouton(corps, 'Ouvrir dans l\'atelier', 'or', () => { $('panneau').close(); ouvrirAtelier(p); });
   corps.append(o, page);
   ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
@@ -1525,10 +1528,12 @@ const PRESETS_CLE = 'radlabo-presets', SIMPLE = 'Simple', MIENS = 'Les miens';
 const lireMiens = () => { try { const l = JSON.parse(localStorage.getItem(PRESETS_CLE)); return Array.isArray(l) ? l.filter(x => x && typeof x.nom === 'string' && x.effets && typeof x.effets === 'object') : []; } catch { return []; } };
 const ecrireMiens = l => { try { localStorage.setItem(PRESETS_CLE, JSON.stringify(l)); return true; } catch { dire('Sauvegarde impossible.'); return false; } };
 let dernierRayon = SIMPLE;
+const cordeDe = p => p.corde || (p.prises && instrumentDe(p.instrument).corde);
 function rayonsDe(p) { // [nom, { preset: réglages }]
   const miens = lireMiens(), l = [[SIMPLE, STYLES[voixOuProd(p)]]];
   if (miens.length) l.push([MIENS, Object.fromEntries(miens.map(x => [x.nom, { ...x.effets, accord: x.accord }]))]);
-  for (const [nom, r] of Object.entries(RAYONS)) if (!r.voix || p.genre === 'voix') l.push([nom, r.presets]);
+  const corde = cordeDe(p), autres = Object.entries(RAYONS).filter(([, r]) => !r.voix || chante(p));
+  for (const [nom, r] of [...autres.filter(([, r]) => corde && r.ampli === corde), ...autres.filter(([, r]) => !r.ampli), ...autres.filter(([, r]) => r.ampli && r.ampli !== corde)]) l.push([nom, r.presets]);
   return l;
 }
 function puces(corps, noms, actif, choisir) { // rangée de choix qui défile au doigt
@@ -1540,6 +1545,7 @@ function puces(corps, noms, actif, choisir) { // rangée de choix qui défile au
 }
 const pc = v => v + ' %', dB = v => (v > 0 ? '+' : '') + v, ms = v => v + ' ms', demiTons = v => (v ? dB(v) + (Math.abs(v) > 1 ? ' demi-tons' : ' demi-ton') : 'Normale');
 const REGLAGES = [
+  ['Ampli', [['ampli'], ['gain', 'Saturation de l\'ampli', 0, 100, pc, 'ampli']]],
   ['Ambiance', [['reverb', 'Réverb', 0, 100, pc], ['lieu'], ['echo', 'Écho', 0, 100, pc], ['vitesse', 'Espacement de l\'écho', 60, 1000, ms, 'echo'], ['retour', 'Répétitions', 0, 90, pc, 'echo'], ['pingpong']]],
   ['Égaliseur', [['graves', 'Graves', -12, 12, dB], ['chaleur', 'Bas-médiums', -12, 12, dB], ['mediums', 'Médiums', -12, 12, dB], ['presence', 'Présence', -12, 12, dB], ['aigus', 'Aigus', -12, 12, dB], ['coupeBas', 'Enlever les graves', 0, 1000, v => (v > 20 ? v + ' Hz' : 'Non')], ['coupeHaut', 'Étouffer', 0, 100, pc], ['siffle', 'Adoucir les « s »', 0, 100, pc]]],
   ['Puissance', [['compression', 'Compression', 0, 100, pc], ['saturation', 'Saturation', 0, 100, pc], ['bits', 'Son pixelisé', 0, 100, pc], ['niveau', 'Niveau de sortie', -12, 12, v => dB(v) + ' dB']]],
@@ -1549,7 +1555,7 @@ const REGLAGES = [
 let groupesOuverts = new Set(['Ambiance']);
 function reglageEffets(p, corps) {
   const rayons = rayonsDe(p), trouver = e => rayons.flatMap(([r, l]) => Object.entries(l).map(([n, s]) => [r, n, s])).filter(([, , s]) => pareils(regles(s, projet.tempo), e));
-  const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
+  const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (cordeDe(p) && !dernierRayon.startsWith('Amplis') ? `Amplis ${cordeDe(p)}` : ''); rayon ||= (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
   const curseurs = {}, suivis = [];
   puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; remplir(); });
   const grille = document.createElement('div'); grille.className = 'styles'; corps.append(grille);
@@ -1566,7 +1572,7 @@ function reglageEffets(p, corps) {
   let tour = 0;
   const mettre = async s => {
     const moi = ++tour; p.effets = regles(s, projet.tempo); moteur.regler(p); etat.textContent = ''; montrer();
-    if (p.genre !== 'voix' || !s.accord || s.accord === p.accord) return valider();
+    if (!chante(p) || !s.accord || s.accord === p.accord) return valider();
     p.accord = s.accord; etat.textContent = 'Je règle l\'autotune…';
     const pr = projet; await assurerCle(); if (pr !== projet) return;
     if (await rafraichirAccord() && moi === tour) etat.textContent = `Autotune ${NOMS_NIVEAUX.find(x => x[0] === s.accord)[1].toLowerCase()} activé, en ${nomCle(projet.cle)}.`;
@@ -1577,13 +1583,14 @@ function reglageEffets(p, corps) {
     const change = (cle, v) => { p.effets = { ...effetsDe(p), [cle]: v }; moteur.regler(p); };
     for (const [cle, nom, min, max, dit, si] of liste) {
       if (cle === 'lieu') { const l = Object.entries(NOMS_LIEUX), d = puces(g, l.map(x => x[1]), NOMS_LIEUX[effetsDe(p).lieu], n => { change('lieu', l.find(x => x[1] === n)[0]); montrer(); valider(); }); suivis.push(e => { d.hidden = !e.reverb; [...d.children].forEach((b, i) => b.setAttribute('aria-pressed', l[i][0] === e.lieu)); }); continue; }
+      if (cle === 'ampli') { const l = [['', 'Sans ampli'], ...Object.entries(AMPLIS).map(([k, a]) => [k, a.nom])], d = puces(g, l.map(x => x[1]), '', n => { change('ampli', l.find(x => x[1] === n)[0]); montrer(); valider(); }); suivis.push(e => [...d.children].forEach((b, i) => b.setAttribute('aria-pressed', l[i][0] === e.ampli))); continue; }
       if (cle === 'pingpong') { const d = puces(g, ['Au centre', 'Gauche-droite'], '', n => { change('pingpong', n === 'Au centre' ? 0 : 1); montrer(); valider(); }); suivis.push(e => { d.hidden = !e.echo; [...d.children].forEach((b, i) => b.setAttribute('aria-pressed', i === e.pingpong)); }); continue; }
       const c = curseurs[cle] = curseur(g, nom, 'fx-' + cle, min, max, effetsDe(p)[cle], dit, v => change(cle, v), () => { montrer(); valider(); });
       if (si) suivis.push(e => { c.d.hidden = !e[si]; });
     }
-    suivis.push(e => { g.querySelector('summary i').textContent = liste.some(([c]) => !['lieu', 'vitesse', 'retour', 'pingpong', 'mouvement', 'coupes', 'note'].includes(c) && e[c]) ? 'actif' : ''; });
+    suivis.push(e => { g.querySelector('summary i').textContent = liste.some(([c]) => !['lieu', 'vitesse', 'retour', 'pingpong', 'mouvement', 'coupes', 'note', 'gain'].includes(c) && e[c]) ? 'actif' : ''; });
   }
-  if (p.genre === 'voix') { const n = texte(corps, 'Les presets portant un nom d\'artiste sont mes réglages, inspirés de leur style. Radlabo n\'a aucun lien avec eux.'); n.className = 'aide'; suivis.push(() => { n.hidden = !['Rap US', 'Rap FR', 'Chant'].includes(rayon); }); }
+  if (chante(p)) { const n = texte(corps, 'Les presets portant un nom d\'artiste sont mes réglages, inspirés de leur style. Radlabo n\'a aucun lien avec eux.'); n.className = 'aide'; suivis.push(() => { n.hidden = !['Rap US', 'Rap FR', 'Chant'].includes(rayon); }); }
   remplir();
 }
 function nommerPreset(p) {
@@ -1591,6 +1598,21 @@ function nommerPreset(p) {
   i.type = 'text'; i.maxLength = 24; i.placeholder = 'Ex. : Ma voix refrain'; i.setAttribute('aria-label', 'Nom du preset'); i.enterKeyHint = 'done'; corps.append(i);
   const garder = () => { const nom = i.value.trim(); if (!nom) return i.focus(); if (ecrireMiens([...lireMiens().filter(x => x.nom !== nom), { nom, effets: effetsDe(p), accord: p.accord }])) { dernierRayon = MIENS; reglages(p, 'effets'); dire('Preset gardé.', 2000); } };
   i.onkeydown = e => { if (e.key === 'Enter') garder(); }; bouton(corps, 'Garder', 'or', garder); i.focus();
+}
+
+/* ---------- guitare et basse ---------- */
+function creerCorde(corde) { // une vraie guitare ou basse, prise au micro ou par câble
+  const nom = corde === 'basse' ? 'Basse' : 'Guitare', n = projet.pistes.filter(p => p.role === nom).length;
+  return { id: nouvelId(), genre: 'voix', corde, role: nom, nom: n ? `${nom} ${n + 1}` : nom, volume: .8, muet: false, ajust: 0, effets: regles(corde === 'basse' ? PRESETS_BASSE.Ronde : PRESETS_GUITARE.Clair, projet.tempo), morceaux: [] };
+}
+function panneauGuitares() {
+  if (occupe || prise) return;
+  const corps = ouvrirPanneau('Guitare et basse'), groupe = (titre, aide, l) => { texte(corps, `<b>${titre}</b><br>${aide}`); const g = document.createElement('div'); g.className = 'roles'; corps.append(g); for (const [nom, detail, f] of l) { const b = document.createElement('button'); b.innerHTML = `<b>${nom}</b><small>${detail}</small>`; b.onclick = f; g.append(b); } };
+  const jouer = n => () => { Object.assign(jouerPrefs, { instrument: n, ampli: SONS_JEU[n].ampli, octave: 0 }); panneauJouer(); };
+  groupe('Jouer au doigt', 'Sans instrument, directement sur l\'écran.', [['Guitare', 'Claire, étouffée, saturée', jouer('Guitare électrique')], ['Basse', 'Doigts, médiator, slap', jouer('Basse doigts')]]);
+  const vraie = corde => () => { if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`); const p = creerCorde(corde); projet.pistes.push(p); armee = p.id; accueil = false; $('panneau').close(); valider(); afficher(); dire(`Piste ${p.nom} prête : touche le bouton rouge.`, 3500); };
+  groupe('Enregistrer la vraie', 'Avec le micro, ou un adaptateur guitare branché au téléphone.', [['Ma guitare', 'Acoustique ou électrique', vraie('guitare')], ['Ma basse', 'Par câble, c\'est mieux', vraie('basse')]]);
+  texte(corps, '<b>Au micro :</b> pose le téléphone à 20 cm, mets des écouteurs, et l\'ampli se choisit après la prise.');
 }
 
 /* ---------- instruments ---------- */
@@ -1620,10 +1642,11 @@ function reglageSon(p, corps) {
   if (Object.values(p.prises).some(r => r.tempo)) { texte(corps, '<b>Calage sur le rythme</b>'); puces(corps, CALES.map(c => c[0]), CALES.find(c => c[1] === (p.cale || 0))[0], n => changerJeu(p, { cale: CALES.find(c => c[0] === n)[1] })); }
   bouton(corps, 'Rejouer avec ce son', 'or', () => panneauJouer(p));
 }
-const jouerPrefs = { instrument: 'Piano', mode: 'facile', octave: 0, cale: 16 };
+const jouerPrefs = { instrument: 'Piano', ampli: '', mode: 'facile', octave: 0, cale: 16 }, SANS = 'Sans ampli';
+const presetsAmpli = nom => ({ guitare: PRESETS_GUITARE, basse: PRESETS_BASSE })[instrumentDe(nom).corde];
 let jeu = null, joueur = null; // jeu : prise en cours ; joueur : l'écran ouvert
-function sonner(nom, m, volume) { // une note tenue ; renvoie de quoi la relâcher
-  const c = moteur.contexte(), s = c.createBufferSource(), g = c.createGain(), { fin } = instrumentDe(nom); s.buffer = enTampon(note(nom, m), 44100); g.gain.value = volume; s.connect(g).connect(moteur.sortieDirecte()); s.start();
+function sonner(nom, m, volume, vers = moteur.sortieDirecte(), apres = 0) { // une note tenue ; renvoie de quoi la relâcher
+  const c = moteur.contexte(), s = c.createBufferSource(), g = c.createGain(), { fin } = instrumentDe(nom); s.buffer = enTampon(note(nom, m), 44100); g.gain.value = volume; s.connect(g).connect(vers); s.start(apres && c.currentTime + apres);
   return (vite = false) => { const k = vite ? .02 : fin / 4; g.gain.setTargetAtTime(0, c.currentTime, k); try { s.stop(c.currentTime + k * 9); } catch {} };
 }
 function panneauJouer(piste) {
@@ -1634,7 +1657,17 @@ function panneauJouer(piste) {
   moteur.reveiller().catch(() => {}); $('ecouter').hidden = !duree(); $('fermer').textContent = 'Fermer';
   const volume = () => piste?.volume ?? .7, tenues = new Map();
   const haut = document.createElement('div'); corps.append(haut);
-  choixSon(haut, () => r.instrument, n => { r.instrument = n; dessiner(); });
+  choixSon(haut, () => r.instrument, n => { r.instrument = n; r.ampli = instrumentDe(n).ampli || ''; monterAmpli(); dessiner(); });
+  const lesAmplis = document.createElement('div'); lesAmplis.className = 'amplis-jeu'; haut.append(lesAmplis);
+  if (piste || !presetsAmpli(r.instrument)?.[r.ampli] && r.ampli !== SANS) r.ampli = instrumentDe(r.instrument).ampli || '';
+  // Les notes jouées passent par les mêmes effets que la piste.
+  const effetsJeu = () => (piste ? { ...NEUTRE, ...piste.effets } : regles(presetsAmpli(r.instrument)?.[r.ampli] || {}, projet.tempo)), rack = { id: 'jeu', effets: null };
+  let table = null, sature = false;
+  const brancherAmpli = () => { const c = moteur.contexte(); if (!c) return; rack.effets = effetsJeu(); if (pareils(rack.effets, NEUTRE)) { table?.fermer(); table = null; } else if (table) table.regler(rack); else { table = creerTable(c, moteur.sortieDirecte(), () => 1); table.ajouter(rack); } };
+  const monterAmpli = () => {
+    lesAmplis.textContent = ''; const l = presetsAmpli(r.instrument); sature = ['crunch', 'lourd'].includes(effetsJeu().ampli); brancherAmpli(); if (!l || piste) return;
+    puces(lesAmplis, [...Object.keys(l), SANS], r.ampli, n => { r.ampli = n; const avant = sature; sature = ['crunch', 'lourd'].includes(effetsJeu().ampli); brancherAmpli(); if (avant !== sature && r.mode === 'accords') dessiner(); }).setAttribute('aria-label', 'Ampli');
+  };
   const modes = document.createElement('div'); modes.className = 'onglets'; haut.append(modes);
   for (const [m, nom] of [['facile', 'Facile'], ['accords', 'Accords'], ['clavier', 'Clavier']]) { const b = document.createElement('button'); b.textContent = nom; b.dataset.mode = m; b.onclick = () => { r.mode = m; etat.textContent = ''; dessiner(); }; modes.append(b); }
   const barre = document.createElement('div'); barre.className = 'octaves'; barre.innerHTML = '<button aria-label="Plus grave">−</button><button class="gamme"></button><button aria-label="Plus aigu">+</button>'; corps.append(barre);
@@ -1647,7 +1680,7 @@ function panneauJouer(piste) {
   const appuyer = (id, notes, b) => {
     relacher(id); const i = instrumentDe(r.instrument); if (i.seul) { for (const k of [...tenues.keys()]) relacher(k, true); notes = notes.slice(0, 1); }
     const t = jeu?.pret ? moteur.ou() : null, tot = jeu?.pret ? moteur.avantDepart() : 0;
-    const l = notes.map(m => ({ lacher: sonner(r.instrument, m, volume()), ecrite: t !== null && tot < .15 ? jeu.notes[jeu.notes.push([m, t, null]) - 1] : null })); // un peu en avance sur le premier temps : compté dessus
+    const l = notes.map((m, k) => ({ lacher: sonner(r.instrument, m, volume(), table?.entree('jeu'), i.corde ? k * GRATTE : 0), ecrite: t !== null && tot < .15 ? jeu.notes[jeu.notes.push([m, t, null]) - 1] : null })); // un peu en avance sur le premier temps : compté dessus
     tenues.set(id, { l, b }); b?.classList.add('jouee');
   };
   const relacher = (id, vite) => { const x = tenues.get(id); if (!x) return; tenues.delete(id); x.b?.classList.remove('jouee'); for (const { lacher, ecrite } of x.l) { lacher(vite); if (ecrite) ecrite[2] = Math.max(.03, moteur.ou() - ecrite[1]); } };
@@ -1669,7 +1702,7 @@ function panneauJouer(piste) {
       const m = new Map(); blancs.forEach(d => m.set(d, faire(d, 'blanche'))); noirs.forEach(d => { const b = faire(d, 'noire'); b.style.left = `calc(${blancs.filter(x => x < d).length / 8 * 100}% - 5.5%)`; m.set(d, b); });
       [...m.keys()].sort((a, b) => a - b).forEach(d => brancher(m.get(d), [base + d]));
     } else {
-      touches.className = 'pads'; const accords = r.mode === 'accords', l = accords ? accordsDe(k, base - (k.note > 6 ? 12 : 0)) : notesDe(k, base - (k.note > 6 ? 12 : 0), 12).map(n => ({ notes: [n] }));
+      touches.className = 'pads'; const accords = r.mode === 'accords', l = accords ? accordsDe(k, base - (k.note > 6 ? 12 : 0)).map(a => (i.corde === 'guitare' ? accordGuitare(a, sature) : a)) : notesDe(k, base - (k.note > 6 ? 12 : 0), 12).map(n => ({ notes: [n] }));
       l.forEach((a, j) => { const b = document.createElement('button'); b.innerHTML = `<b>${NOTES[a.notes[0] % 12]}</b>${accords ? `<small>${a.genre}</small>` : ''}`; if (j % 7 === 0) b.classList.add('tonique'); touches.append(b); brancher(b, a.notes); });
     }
     const aFaire = [...new Set(cases.flatMap(c => c[1]))], nom = r.instrument; (function suite() { if (!touches.isConnected || r.instrument !== nom) return; const m = aFaire.shift(); if (m === undefined) return; note(nom, m); setTimeout(suite, 4); })(); // prépare les notes pour qu'elles partent aussitôt
@@ -1677,9 +1710,9 @@ function panneauJouer(piste) {
   const TOUCHES_PC = ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'KeyW', 'KeyE'], TOUCHES_PIANO = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK'];
   const clavier = ev => { if (ev.ctrlKey || ev.metaKey || ev.altKey || !touches.isConnected) return; const c = cases[(r.mode === 'clavier' ? TOUCHES_PIANO : TOUCHES_PC).indexOf(ev.code)]; if (!c) return; ev.preventDefault(); if (ev.type === 'keyup') relacher(ev.code); else if (!ev.repeat) appuyer(ev.code, c[1], c[0]); };
   addEventListener('keydown', clavier); addEventListener('keyup', clavier);
-  const quitter = () => { removeEventListener('keydown', clavier); removeEventListener('keyup', clavier); joueur = null; for (const k of [...tenues.keys()]) relacher(k); };
-  joueur?.quitter(); joueur = { quitter, relacher: () => { for (const k of [...tenues.keys()]) relacher(k); }, enPrise: oui => { haut.hidden = oui; gamme.disabled = oui || r.mode === 'clavier'; rec.textContent = oui ? 'Arrêter' : 'Enregistrer'; $('ecouter').hidden = oui || !duree(); }, dire: t => { etat.textContent = t; }, piste, rouvrir: p => panneauJouer(p) };
-  dessiner();
+  const quitter = () => { removeEventListener('keydown', clavier); removeEventListener('keyup', clavier); joueur = null; for (const k of [...tenues.keys()]) relacher(k); const t = table; table = null; if (t) setTimeout(() => t.fermer(), 400); };
+  joueur?.quitter(); joueur = { quitter, relacher: () => { for (const k of [...tenues.keys()]) relacher(k); }, enPrise: oui => { haut.hidden = oui; gamme.disabled = oui || r.mode === 'clavier'; rec.textContent = oui ? 'Arrêter' : 'Enregistrer'; $('ecouter').hidden = oui || !duree(); }, dire: t => { etat.textContent = t; }, piste, rouvrir: p => panneauJouer(p), effets: () => (presetsAmpli(r.instrument) ? effetsJeu() : null) };
+  monterAmpli(); dessiner();
   if (!projet.cle && prod()) { etat.textContent = 'Je cherche la tonalité de ta prod…'; const pr = projet; souffler().then(assurerCle).then(m => { if (pr !== projet) return; valider(); if (touches.isConnected) { etat.textContent = m; if (!tenues.size) dessiner(); } }); }
   else if (r.mode !== 'clavier' && !duree()) etat.textContent = 'Toutes ces touches vont bien ensemble. Joue au hasard, ça sonnera juste.';
 }
@@ -1705,11 +1738,12 @@ async function finirJeu() {
   if (!x.notes.length) { if (x.pret) j ? j.dire('Aucune note jouée : rien n\'a été gardé.') : dire('Aucune note jouée : rien n\'a été gardé.'); if (x.regle) { valider(); afficher(); } return; }
   const g = 240 / projet.tempo / 16, premier = projet.premier || 0, t0 = Math.min(...x.notes.map(n => n[1])), arr = v => Math.round(v * 1000) / 1000;
   const a = Math.max(0, premier + Math.floor((t0 - premier) / g + 1e-6) * g), notes = x.notes.map(([m, t, d]) => [m, arr(Math.max(0, t - a)), arr(d ?? Math.max(.03, bout - t))]), fin = Math.max(...notes.map(n => n[1] + n[2])) + 1.2;
-  const id = nouvelId(), prise = { a, tempo: projet.tempo, premier, duree: arr(fin), notes }, r = jouerPrefs, libre = p => p.prises && p.instrument === r.instrument && !p.morceaux.some(m => m.debut < a + fin - 1.2 && m.debut + m.duree > a + 1.2);
+  const fx = j?.piste ? null : j?.effets?.(), memes = p => !fx || pareils({ ...NEUTRE, ...p.effets }, fx);
+  const id = nouvelId(), prise = { a, tempo: projet.tempo, premier, duree: arr(fin), notes }, r = jouerPrefs, libre = p => p.prises && p.instrument === r.instrument && memes(p) && !p.morceaux.some(m => m.debut < a + fin - 1.2 && m.debut + m.duree > a + 1.2);
   let p = j?.piste && libre(j.piste) && projet.pistes.includes(j.piste) ? j.piste : projet.pistes.find(libre);
   if (!p) {
     if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum : ta prise n'a pas pu être gardée.`, 6000);
-    p = { id: nouvelId(), genre: 'instrument', nom: r.instrument, instrument: r.instrument, cale: r.cale, volume: j?.piste?.volume ?? .7, muet: false, prises: {}, morceaux: [] }; if (j?.piste?.effets) p.effets = { ...j.piste.effets }; projet.pistes.push(p);
+    p = { id: nouvelId(), genre: 'instrument', nom: r.instrument, instrument: r.instrument, cale: r.cale, volume: j?.piste?.volume ?? .7, muet: false, prises: {}, morceaux: [] }; if (j?.piste?.effets) p.effets = { ...j.piste.effets }; else if (fx) p.effets = fx; projet.pistes.push(p);
   }
   p.prises[id] = prise; p.morceaux.push({ id: nouvelId(), son: '', prise: id, debut: a, decalage: 0, duree: prise.duree }); p.morceaux.sort((m, n) => m.debut - n.debut);
   occupe = true; try { await assurerJeu(p); } finally { occupe = false; }
@@ -1869,10 +1903,10 @@ async function travailler(corps, mot, faire) {
   if (rate || !fin) { $('panneau').close(); return dire('Le mixage n\'a pas marché. Ferme les autres applications et réessaie.', 5000); }
   appliquerMix(fin); if (j) lire();
 }
-const voixOuProd = p => (STYLES[p.genre] ? p.genre : 'prod');
+const voixOuProd = p => (STYLES[p.genre] && !p.corde ? p.genre : 'prod');
 
 function reglageVolume(p, corps) {
-  if (p.genre === 'voix') reglageRole(p, corps);
+  if (p.genre === 'voix') reglageRole(p, corps); if (p.corde) texte(corps, 'L\'ampli se choisit dans <b>Effets</b>.');
   const maxi = p.genre === 'voix' ? 200 : 100;
   curseur(corps, 'Volume', 'vol', 0, maxi, Math.round(p.volume * 100), v => v + ' %', v => { p.volume = v / 100; moteur.regler(p); }, () => { redessiner(); valider(); });
   const a = document.createElement('div'); a.className = 'actions';
@@ -1917,7 +1951,7 @@ for (const [nom, icone, lecons] of GUIDES) {
   b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); lireLecons(lecons); } }; $('guides').lastElementChild.append(b);
 }
 $('tempo').onclick = () => panneauTempo(); $('convertir').onclick = panneauConvertir;
-$('monitoring').onclick = () => panneauDirect(); $('piste-voix').onclick = panneauPiste; $('composer').onclick = $('ma-prod').onclick = panneauAtelier; $('jouer').onclick = $('mon-instrument').onclick = () => panneauJouer(); $('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
+$('monitoring').onclick = () => panneauDirect(); $('piste-voix').onclick = panneauPiste; $('composer').onclick = $('ma-prod').onclick = panneauAtelier; $('guitares').onclick = panneauGuitares; $('jouer').onclick = $('mon-instrument').onclick = () => panneauJouer(); $('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
   i.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
@@ -1943,8 +1977,8 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classLi
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('depot'); importer(e.dataTransfer.files[0]); });
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
-$('accorder').onclick = () => { const v = projet.pistes.filter(p => p.genre === 'voix'); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
-$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = projet.pistes.filter(p => p.genre === 'voix'); if (v.length) reglages(v.at(-1), 'effets'); };
+$('accorder').onclick = () => { const v = projet.pistes.filter(chante); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
+$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = projet.pistes.filter(chante); if (v.length) reglages(v.at(-1), 'effets'); };
 /* les deux tiroirs du studio : ajouter un son, travailler la voix */
 function ouvrirTiroir(quoi) { if (occupe || prise) return; $('t-ajouter').hidden = quoi !== 'ajouter'; $('t-voix').hidden = quoi !== 'voix'; $('tiroir-titre').textContent = quoi === 'voix' ? 'Ma voix' : 'Ajouter au morceau'; $('tiroir').showModal(); }
 $('g-ajouter').onclick = () => ouvrirTiroir('ajouter'); $('g-voix').onclick = () => ouvrirTiroir('voix');

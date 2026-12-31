@@ -361,3 +361,4 @@ body:not(.studio) #message{bottom:calc(84px + var(--bas))}
 @media(max-height:760px){.boucles .styles button{min-height:46px}#panneau-corps.boucles h3{margin-top:9px;font-size:14px;line-height:1.15}.boucles .styles{margin-top:4px}.boucles .puces{margin-top:4px}.boucles .bas{padding-top:8px}}
 @media(max-height:520px){.boucles .bas{position:static}}
 .qr{display:block;width:min(200px,60vw);margin:16px auto;border-radius:18px}
+.amplis-jeu .puces{margin-top:8px}.amplis-jeu [aria-pressed=true]{background:var(--foret);color:var(--or-clair);box-shadow:inset 0 0 0 1px var(--or)}@media(max-height:760px){#panneau-corps .amplis-jeu .puces{margin-top:6px}}
