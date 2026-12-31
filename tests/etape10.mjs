@@ -8,6 +8,7 @@ sf('-f', 'lavfi', '-i', 'sine=f=220:d=90', '-af', "volume='0.2+0.8*mod(t,10)/10'
 const nav = await chromium.launch(), erreurs = [];
 const ouvrir = async (hash = '', w = 390, h = 780) => { const c = await nav.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }); await c.addInitScript(() => { navigator.share = undefined; }); const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => erreurs.push(e.stack)); await p.goto(url + hash); await p.waitForTimeout(300); return p; };
 /* sans serveur configuré : pas d'onglet */
+etat.communaute = { url: '', cle: '' };
 { const p = await ouvrir(); assert(await p.locator('#menu [data-vue=communaute]').isHidden()); assert.equal(await p.locator('#menu button:visible').count(), 3); await p.context().close(); } ok('pas d\'onglet tant que le serveur n\'est pas branché');
 etat.communaute = { url: adresse, cle: 'cle-publique' };
 const outils = p => ({
