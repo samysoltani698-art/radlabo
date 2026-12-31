@@ -23,6 +23,7 @@
   <symbol id="i-micro" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g></symbol>
   <symbol id="i-prod" viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7.5v9M21 10v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-beat" viewBox="0 0 24 24"><g fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><g opacity=".45"><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></g></g></symbol>
+  <symbol id="i-boucle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3"/></g></symbol>
   <symbol id="i-propre" viewBox="0 0 24 24"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14l1 2.6 2.6 1-2.6 1L18 21.2l-1-2.6-2.6-1 2.6-1z" fill="currentColor"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-moins" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
@@ -80,6 +81,7 @@
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
     <button class="carte ligne atelier" id="ma-prod"><svg><use href="#i-atelier"/></svg><span>Créer une prod<small>Grille, notes, morceau, mixage</small></span></button>
+    <button class="carte ligne" id="mes-boucles"><svg><use href="#i-boucle"/></svg><span>Boucles toutes prêtes<small>Un morceau complet en 5 touches</small></span></button>
     <div class="duo">
       <button class="carte voix" id="ma-voix"><svg><use href="#i-micro"/></svg><span>Ma voix<small>Enregistrer</small></span></button>
       <button class="carte beat" id="mon-beat"><svg><use href="#i-beat"/></svg><span>Batterie<small>Styles tout prêts</small></span></button>
@@ -144,6 +146,7 @@
     <label id="ajout" tabindex="0" role="button"><svg><use href="#i-prod"/></svg><span>Importer une prod<small>Un fichier MP3, WAV ou M4A</small></span>
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
+    <button id="boucles"><svg><use href="#i-boucle"/></svg><span>Boucles<small>Empile, le morceau se fait tout seul</small></span></button>
     <button id="beat"><svg><use href="#i-beat"/></svg><span>Batterie<small>Un rythme tout prêt</small></span></button>
     <button id="composer"><svg><use href="#i-atelier"/></svg><span>Atelier<small>Composer ta propre prod</small></span></button>
     <button id="jouer"><svg><use href="#i-clavier"/></svg><span>Instrument<small>Jouer au doigt et enregistrer</small></span></button>
