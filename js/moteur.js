@@ -206,6 +206,7 @@ export function ou() { return enLecture ? position + Math.max(0, ac.currentTime 
 export function allerA(t) { position = t; }
 export const avantDepart = () => (enLecture ? depart - ac.currentTime : 0);
 export const joue = () => enLecture;
+export const connait = id => !!(enLecture && table?.entree(id)); // cette piste est dans la lecture en cours
 const avances = new Map();
 export function regler(p) { // volume et effets, en pleine lecture
   if (!table) return;

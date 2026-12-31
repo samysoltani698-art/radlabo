@@ -45,11 +45,13 @@ async function demander(chemin, options = {}, public_ = false) {
 function finir(r) {
   if (r.ok) return r.d;
   if (r.d?.error_code === 'manual_linking_disabled') throw new Souci('Active d\'abord « Allow manual linking » dans Supabase.');
+  if (r.d?.code === 'PGRST202') throw new Souci('Le serveur de Radlabo attend sa mise à jour. Réessaie plus tard.');
   if (r.d?.code === 'P0001') throw new Souci(r.d.message);
   console.warn(r.statut, r.d);
   throw new Souci(r.statut === 429 ? 'Trop d\'essais. Attends quelques minutes.' : r.statut >= 500 ? 'La communauté est en pause ou en panne. Réessaie plus tard.' : 'Ça n\'a pas marché. Réessaie.');
 }
-export const appeler = (nom, x = {}) => demander('/rest/v1/rpc/' + nom, { corps: x }, nom === 'verifier_invitation' || nom === 'nouveau_mot_de_passe');
+const SANS_COMPTE = ['verifier_invitation', 'nouveau_mot_de_passe', 'duo_voir', 'duo_rejoindre', 'duo_suivre', 'duo_ecrire', 'duo_demander', 'duo_repondre', 'duo_dire', 'duo_quitter', 'duo_exclure'];
+export const appeler = (nom, x = {}) => demander('/rest/v1/rpc/' + nom, { corps: x }, SANS_COMPTE.includes(nom));
 
 /* ---------- Google ---------- */
 const ATTENTE = 'radlabo-google', ici = () => location.origin + location.pathname;
@@ -112,6 +114,7 @@ export function sortir() {
 export async function supprimerCompte() {
   const f = await appeler('mes_fichiers');
   if (f.length) await effacerFichiers(f);
+  for (const d of await appeler('mes_duos').catch(() => [])) if (d.fichiers.length) await effacerDuo(d.fichiers);
   await appeler('supprimer_mon_compte'); garder(null);
 }
 
@@ -121,6 +124,19 @@ export async function envoyerSon(blob) {
   return nom;
 }
 export const effacerFichiers = noms => demander('/storage/v1/object/sons', { methode: 'DELETE', corps: { prefixes: noms } });
+/* ---------- sons des duos : déposés et lus sans compte, à une adresse impossible à deviner ---------- */
+export async function deposerDuo(nom, blob) {
+  const r = await brut('/storage/v1/object/duos/' + nom, { corps: blob, type: 'application/octet-stream' });
+  if (r.ok || String(r.d?.statusCode) === '409' || r.statut === 409) return; // déjà là : parfait
+  if (r.statut === 403 || String(r.d?.statusCode) === '403') throw new Souci('Il n\'y a plus de place dans ce duo. Supprime des pistes lourdes.');
+  finir(r);
+}
+export async function prendreDuo(nom) { // null : ce son n'existe plus
+  let r; try { r = await fetch(SERVEUR.url + '/storage/v1/object/public/duos/' + nom, { signal: AbortSignal.timeout?.(120000) }); if (r.ok) return await r.arrayBuffer(); } catch { throw new Souci('Pas de connexion. Vérifie Internet et réessaie.'); }
+  if (r.status === 400 || r.status === 404) return null;
+  throw new Souci('Le serveur ne répond pas. Réessaie plus tard.');
+}
+export const effacerDuo = noms => demander('/storage/v1/object/duos', { methode: 'DELETE', corps: { prefixes: noms } });
 // Des adresses d'écoute temporaires (6 h), demandées d'avance pour que la lecture parte au toucher.
 export async function adresses(noms) {
   const m = new Map();

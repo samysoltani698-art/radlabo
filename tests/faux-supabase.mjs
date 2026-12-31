@@ -17,7 +17,7 @@ create table auth.identities (id uuid primary key default gen_random_uuid(), use
 create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users on delete cascade);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, metadata jsonb, unique (bucket_id, name));
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, metadata jsonb, created_at timestamptz default now(), unique (bucket_id, name));
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 alter table storage.objects enable row level security; alter table storage.objects owner to proprio; alter table storage.objects force row level security; alter table storage.buckets owner to proprio;
 grant usage on schema extensions, auth, storage, public to anon, authenticated, proprio; grant create on schema public to proprio;
@@ -45,6 +45,7 @@ export const serveur = createServer(async (q, r) => {
       const b = fichiers.get(f), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m?.[2] ? +m[2] : b.length - 1;
       r.writeHead(m ? 206 : 200, { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m && { 'content-range': `bytes ${a}-${z}/${b.length}` }) }); return r.end(b.subarray(a, z + 1));
     }
+    if (p.startsWith('/storage/v1/object/public/duos/')) { const b = fichiers.get(p.slice(26)); if (!b) return rendre(400, { message: 'introuvable' }); r.writeHead(200, { 'content-type': 'application/octet-stream' }); return r.end(b); }
     // Google : etat.google est la personne qui « se connecte » ; null = désactivé.
     const versGoogle = lier => { const k = randomUUID(), ou = u.searchParams.get('redirect_to'); retours.set(k, { lier, defi: u.searchParams.get('code_challenge'), g: etat.google }); return etat.refusGoogle ? `${ou}?error=${etat.refusGoogle}` : `${ou}?code=${k}`; };
     if (p === '/auth/v1/authorize') { r.writeHead(302, { location: versGoogle(null) }); return r.end(); }
@@ -76,12 +77,17 @@ export const serveur = createServer(async (q, r) => {
     if (p === '/auth/v1/logout') { jetons.delete(porteur); return rendre(204); }
     if (p.startsWith('/rest/v1/rpc/')) {
       const f = p.slice(13), a = json(), noms = Object.keys(a); if (!/^\w+$/.test(f) || noms.some(n => !/^\w+$/.test(n))) return rendre(400, {});
-      const v = (await comme(moi, t => t.query(`select public.${f}(${noms.map((n, i) => `${n} => $${i + 1}`).join()}) v`, Object.values(a)))).rows[0].v;
+      const v = (await comme(moi, t => t.query(`select public.${f}(${noms.map((n, i) => `${n} => $${i + 1}`).join()}) v`, Object.values(a).map(v => (v && typeof v === 'object' ? JSON.stringify(v) : v))))).rows[0].v;
       return rendre(200, v === '' ? null : v);
     }
     if (p === '/storage/v1/object/sign/sons') {
       const l = []; for (const f of json().paths) { const vu = (await comme(moi, t => t.query("select 1 from storage.objects where bucket_id = 'sons' and name = $1", [f]))).rows.length, k = randomUUID(); if (vu) signes.set(k, f); l.push(vu ? { path: f, error: null, signedURL: `/object/sign/sons/${f}?token=${k}` } : { path: f, error: 'Either the object does not exist or you do not have access to it', signedURL: null }); }
       return rendre(200, l);
+    }
+    if (p === '/storage/v1/object/duos' && q.method === 'DELETE') { for (const f of json().prefixes) if ((await comme(moi, t => t.query("delete from storage.objects where bucket_id = 'duos' and name = $1 returning name", [f]))).rows.length) fichiers.delete('duos/' + f); return rendre(200, []); }
+    if (p.startsWith('/storage/v1/object/duos/') && q.method === 'POST') {
+      const f = p.slice(24); if (corps.length > 3e7 || q.headers['content-type'] !== 'application/octet-stream') return rendre(413, { message: 'refusé' }); if (fichiers.has('duos/' + f)) return rendre(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' });
+      await comme(moi, t => t.query("insert into storage.objects (bucket_id, name, metadata) values ('duos', $1, $2)", [f, { size: corps.length }])); fichiers.set('duos/' + f, corps); return rendre(200, { Key: 'duos/' + f });
     }
     if (p === '/storage/v1/object/sons' && q.method === 'DELETE') { for (const f of json().prefixes) if ((await comme(moi, t => t.query("delete from storage.objects where bucket_id = 'sons' and name = $1 returning name", [f]))).rows.length) fichiers.delete(f); return rendre(200, []); }
     if (p.startsWith('/storage/v1/object/sons/') && q.method === 'POST') {

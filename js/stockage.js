@@ -33,7 +33,7 @@ export const effacer = (magasin, id) => operation(magasin, 'readwrite', s => s.d
 export async function nettoyer(gardes) {
   const projets = await operation('projets', 'readonly', s => s.getAll()), utiles = new Set(gardes);
   for (const pr of projets) for (const p of pr.pistes) for (const m of p.morceaux) utiles.add(m.son);
-  for (const id of await operation('sons', 'readonly', s => s.getAllKeys())) if (!id.startsWith('prise-') && !id.startsWith('ech-') && !utiles.has(id)) await effacer('sons', id);
+  for (const id of await operation('sons', 'readonly', s => s.getAllKeys())) if (!id.startsWith('prise-') && !id.startsWith('ech-') && !id.startsWith('duo-') && !utiles.has(id)) await effacer('sons', id);
 }
 
 // Morceaux d'une prise en cours, écrits au fur et à mesure pour survivre à un plantage.
@@ -43,6 +43,9 @@ export const effacerPrises = () => operation('sons', 'readwrite', s => s.delete(
 
 // « Mes sons » : gardés tant que l'utilisateur ne les retire pas, même si aucun projet ne s'en sert.
 export const listerMesSons = () => operation('sons', 'readonly', s => s.getAll(IDBKeyRange.bound('ech-', 'ech-\uffff')));
+
+// Ce que chaque duo a déjà échangé : « duo- » suivi de l'identifiant du projet.
+export const listerDuos = () => operation('sons', 'readonly', s => s.getAll(IDBKeyRange.bound('duo-', 'duo-\uffff')));
 
 // Demande au navigateur de ne pas effacer les projets quand il manque de place.
 export const proteger = () => navigator.storage?.persist?.().catch(() => false);

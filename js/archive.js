@@ -3,7 +3,7 @@ import * as stockage from './stockage.js';
 import { compoValable } from './compo.js';
 const ENTETE = 'RADLABO1';
 
-const sonsDe = p => [...new Set(p.pistes.flatMap(x => (x.compo ? x.compo.canaux.map(c => c.son).filter(Boolean) : x.motif || x.prises ? [] : x.morceaux.map(m => m.son))))]; // la batterie se refabrique
+export const sonsDe = p => [...new Set(p.pistes.flatMap(x => (x.compo ? x.compo.canaux.map(c => c.son).filter(Boolean) : x.motif || x.prises ? [] : x.morceaux.map(m => m.son))))]; // la batterie se refabrique
 
 export async function creerArchive(projets) {
   const parts = [], liste = [];
@@ -25,6 +25,8 @@ const valable = p => p && typeof p === 'object' && typeof p.id === 'string' && A
   && (x.genre !== 'batterie' || (x.motif && typeof x.motif.style === 'string' && x.motif.grille && nombre(p.tempo) && p.tempo >= 50 && p.tempo <= 220))
   && Array.isArray(x.morceaux) && (x.morceaux.length || x.genre === 'voix') && x.morceaux.every(m => m && typeof m.son === 'string' && [m.debut, m.decalage, m.duree].every(nombre)));
 
+export const pisteValable = (p, tempo) => !!valable({ id: 'x', tempo, pistes: [p] }) && typeof p.nom === 'string';
+
 // Renvoie le nombre de projets ajoutés et déjà présents. Ne remplace jamais un projet existant.
 export async function lireArchive(fichier, nouvelId) {
   if (await fichier.slice(0, 8).text() !== ENTETE) throw new Error('format');
@@ -39,6 +41,7 @@ export async function lireArchive(fichier, nouvelId) {
     if (meme && meme.modifie === p.modifie) { deja++; continue; }
     if (meme) p.id = nouvelId(); // une autre version existe ici : on garde les deux
     p.nom = texte(p.nom, 60) || 'Projet restauré'; p.texte = texte(p.texte, 100000);
+    delete p.duo; // une copie restaurée est indépendante
     const base = p.nom; for (let n = 2; noms.has(p.nom); n++) p.nom = `${base} (${n})`;
     noms.add(p.nom); ajouts.push(p);
   }

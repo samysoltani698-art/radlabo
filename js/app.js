@@ -17,6 +17,7 @@ import { creerAtelier } from './atelier.js';
 import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './compo.js';
 import { creerBoucles } from './boucles.js';
 import { creerIdees } from './idees.js';
+import { creerDuo } from './duo.js';
 import { creerVisite } from './visite.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
@@ -57,13 +58,13 @@ function dire(texte, duree = 3500, action) { // action : [mot, fonction] ajoute 
   if (duree) minuterie = setTimeout(() => $('message').classList.remove('vu'), duree);
 }
 function ouvrirPanneau(titre) {
-  $('panneau-titre').textContent = titre;
+  duo?.ferme(); $('panneau-titre').textContent = titre;
   $('panneau-corps').textContent = ''; $('ecouter').hidden = true; $('fermer').textContent = 'OK'; boucler = false; grilleVue = null; finComparer();
   if (!$('panneau').open) $('panneau').showModal();
   return $('panneau-corps');
 }
 $('fermer').onclick = () => $('panneau').close();
-$('panneau').addEventListener('close', () => { $('ecouter').hidden = true; boucler = false; grilleVue = null; finComparer(); });
+$('panneau').addEventListener('close', () => { duo?.ferme(); $('ecouter').hidden = true; boucler = false; grilleVue = null; finComparer(); });
 $('panneau').onclick = e => { if (e.target === $('panneau')) $('panneau').close(); };
 
 /* ---------- projet ---------- */
@@ -80,11 +81,27 @@ let passe = [], futur = [], present = photo();
 function valider() {
   const neuf = photo();
   if (neuf !== present) {
+    const interdites = duo?.interdites(JSON.parse(present).pistes, projet.pistes);
+    if (interdites?.length) return defaire(interdites);
     passe.push(present); present = neuf; futur = [];
     if (passe.length > HISTOIRE_MAX) passe.shift();
     oublierSons(); etatEdition();
-    sauverVite();
+    sauverVite(); duo?.vite();
   }
+}
+// Dans un duo, ce changement touche la piste d'un autre sans son accord : on revient à l'état d'avant.
+function defaire(ids) {
+  const avant = JSON.parse(present), ici = new Map(projet.pistes.map(p => [p.id, p]));
+  Object.assign(projet, { tempo: undefined, premier: undefined, cle: undefined, maitre: undefined }, avant, { pistes: avant.pistes.map(p => {
+    const q = ici.get(p.id); if (!q) return p;
+    if (JSON.stringify(q) !== JSON.stringify(p)) { for (const k of Object.keys(q)) delete q[k]; Object.assign(q, p); }
+    return q; // le même objet : un écran ouvert dessus reste valable
+  }) });
+  avantMix = null; ecouteAvant = false; reglerMetro(); pause(); if ($('panneau').open) $('panneau').close();
+  setTimeout(async () => {
+    try { await chargerSons(projet.pistes, projet.tempo); await accorderTout(projet); } catch (e) { console.warn(e); }
+    afficher(); dire(ids.length > 1 ? 'Ça change des pistes qui ne sont pas à toi.' : 'Cette piste n\'est pas à toi.', 6000, ['Demander', () => duo.demander(ids)]);
+  }, 80);
 }
 function oublierSons() { // libère la mémoire des sons devenus inaccessibles, même en annulant
   const tout = [...passe, present, ...futur].join();
@@ -115,7 +132,7 @@ async function sauverVite() {
   clearTimeout(attente); attente = null;
   const pr = projet;
   try {
-    if (!pr.pistes.length && !pr.texte) { await stockage.effacer('projets', pr.id); return true; } // projet vide : rien à garder
+    if (!pr.pistes.length && !pr.texte && !pr.duo) { await stockage.effacer('projets', pr.id); return true; } // projet vide : rien à garder
     if (!pr.nom) { pr.nom = await nommer(pr); montrerNom(); }
     pr.modifie = Date.now();
     await stockage.ecrire('projets', pr); return true;
@@ -172,17 +189,19 @@ async function nommer(pr) {
 function montrerNom() { $('exporter').hidden = accueil || !duree(); $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
 
 function changerDeProjet(pr) {
+  duo?.quitterProjet();
   avantMix = null; ecouteAvant = false;
   projet = pr; present = photo(); metro = false; reglerMetro(); passe = []; futur = [];
   vueTexte = false; $('mots').value = pr.texte || '';
   moteur.allerA(0); timeline.remettreAZero();
+  duo?.suivre(pr);
 }
 async function allerAccueil() {
   if (accueil) return allerVue('accueil');
   if (occupe) return;
   pause();
   if (!await sauverVite()) return; // le message d'erreur est déjà affiché : on ne ferme pas un projet non sauvegardé
-  const nom = projet.pistes.length || projet.texte ? projet.nom : '';
+  const nom = projet.pistes.length || projet.texte || projet.duo ? projet.nom : '';
   sons.clear(); accueil = true; vue = 'accueil'; changerDeProjet(projetNeuf());
   $('message').classList.remove('vu');
   afficher(); scrollTo(0, 0);
@@ -191,7 +210,7 @@ async function allerAccueil() {
 async function lireProjets() {
   let liste = [];
   try { liste = await stockage.lister('projets'); } catch {}
-  return liste.filter(p => p.pistes.length || p.texte).sort((a, b) => (b.modifie || 0) - (a.modifie || 0));
+  return liste.filter(p => p.pistes.length || p.texte || p.duo).sort((a, b) => (b.modifie || 0) - (a.modifie || 0));
 }
 const dureeDe = p => Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
 function ligneProjet(p) {
@@ -199,7 +218,7 @@ function ligneProjet(p) {
   d.className = 'projet';
   d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
   d.querySelector('b').textContent = p.nom;
-  d.querySelector('small').textContent = [long ? horloge(long) : 'Texte', p.modifie ? quand(p.modifie) : '', genres.join(' + ')].filter(Boolean).join(' · ');
+  d.querySelector('small').textContent = [p.duo ? 'Duo' : '', long ? horloge(long) : p.duo ? 'Vide' : 'Texte', p.modifie ? quand(p.modifie) : '', genres.join(' + ')].filter(Boolean).join(' · ');
   d.querySelector('.ouvrir').onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); ouvrir(p.id); } };
   d.querySelector('.plus').setAttribute('aria-label', 'Options de ' + p.nom);
   d.querySelector('.plus').onclick = () => optionsProjet(p);
@@ -321,8 +340,9 @@ async function panneauDonnees() {
 }
 function panneauConfidentialite() {
   const corps = ouvrirPanneau('Confidentialité');
-  texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> ' + (communaute ? 'Seul ce que tu publies dans la communauté est envoyé.' : 'Radlabo ne les envoie nulle part.'));
+  texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> ' + (communaute ? 'Seul ce que tu publies dans la communauté ou partages dans un duo est envoyé.' : 'Radlabo ne les envoie nulle part.'));
   if (communaute) texte(corps, '<b>Communauté :</b> ton pseudo, tes publications, tes likes et tes commentaires sont gardés chez Supabase, notre hébergeur. Seuls les membres les voient. Si tu utilises Google, Supabase garde aussi ton adresse e-mail, ton nom et ta photo Google : les membres ne les voient pas. Supprimer ton compte efface tout.');
+  if (communaute) texte(corps, '<b>Duo :</b> le projet, ses sons, vos messages et le nom que tu choisis passent par Supabase. Toute personne qui a le lien peut y entrer, tant qu\'il reste une place. Tout est effacé du serveur quand la personne qui a créé le duo l\'arrête. Chacun garde sa copie du projet.');
   texte(corps, 'Pas de publicité, pas de pistage. Le micro ne s\'ouvre que pour une prise, une mesure ou un essai.');
   texte(corps, 'L\'application est hébergée par GitHub, qui voit passer les visites comme tout site web.');
 }
@@ -345,8 +365,10 @@ function optionsProjet(p) {
   const corps = ouvrirPanneau(p.nom);
   bouton(corps, 'Renommer', '', () => renommer(p));
   bouton(corps, 'Sauvegarder dans un fichier', '', () => archiver([p], p.nom));
+  if (p.duo) texte(corps, 'Ce projet est un <b>duo</b>. Le supprimer te fait quitter le duo, ou l\'arrête si c\'est toi qui l\'as créé. Les autres gardent leur copie.');
   const s = bouton(corps, 'Supprimer', 'danger', async () => {
     if (!s.classList.contains('sur')) { s.classList.add('sur'); s.textContent = 'Supprimer pour toujours ?'; return; }
+    if (p.duo) { s.disabled = true; await duo?.abandonner(p); }
     try { await stockage.effacer('projets', p.id); } catch { return dire('Suppression impossible. Réessaie.'); }
     $('panneau').close(); listerProjets(); menage();
     dire('Projet supprimé.', 2500);
@@ -362,7 +384,7 @@ function renommer(p) {
     const nom = i.value.trim();
     if (!nom) return i.focus();
     p.nom = nom; $('panneau').close();
-    if (p === projet) { montrerNom(); sauverVite(); return; }
+    if (p === projet) { montrerNom(); sauverVite(); duo?.vite(); return; }
     try { await stockage.ecrire('projets', p); } catch { dire('Sauvegarde impossible.'); }
     listerProjets();
   };
@@ -371,6 +393,24 @@ function renommer(p) {
   i.focus(); i.select();
 }
 
+// Lit ou refabrique les sons de ces pistes ; renvoie combien n'ont pas pu l'être.
+async function chargerSons(pistes, tempo) {
+  let perdus = 0;
+  for (const x of pistes) try { await assurerJeu(x, tempo); } catch (e) { console.warn(e); perdus++; }
+  for (const idSon of new Set(pistes.filter(x => !x.prises && !x.compo).flatMap(x => x.morceaux.map(m => m.son)))) {
+    if (sons.has(idSon)) continue;
+    try {
+      const beat = pistes.find(x => x.motif && x.morceaux.some(m => m.son === idSon));
+      if (beat) { sons.set(idSon, await faireBeat(beat.motif, tempo)); continue; }
+      const s = await stockage.lire('sons', idSon), tampon = await moteur.decoder(s.octets);
+      const v = pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
+      // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
+      const plage = v?.plages?.[idSon]; if (v && !plage && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
+      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...(plage || v.plage), v.corde).son : { tampon, pics: moteur.calculerPics(tampon) });
+    } catch { perdus++; }
+  }
+  return perdus;
+}
 async function ouvrir(id) {
   let p;
   try { p = await stockage.lire('projets', id); }
@@ -378,20 +418,8 @@ async function ouvrir(id) {
   if (!p || occupe) return;
   occupe = true;
   dire('Ouverture de ton projet…', 0);
-  let perdus = 0;
   sons.clear();
-  for (const x of p.pistes) try { await assurerJeu(x, p.tempo); } catch (e) { console.warn(e); perdus++; }
-  for (const idSon of new Set(p.pistes.filter(x => !x.prises && !x.compo).flatMap(x => x.morceaux.map(m => m.son)))) {
-    try {
-      const beat = p.pistes.find(x => x.motif && x.morceaux.some(m => m.son === idSon));
-      if (beat) { sons.set(idSon, await faireBeat(beat.motif, p.tempo)); continue; }
-      const s = await stockage.lire('sons', idSon), tampon = await moteur.decoder(s.octets);
-      const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
-      // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
-      const plage = v?.plages?.[idSon]; if (v && !plage && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
-      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...(plage || v.plage), v.corde).son : { tampon, pics: moteur.calculerPics(tampon) });
-    } catch { perdus++; }
-  }
+  const perdus = await chargerSons(p.pistes, p.tempo);
   if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
   p.texte ||= '';
   await accorderTout(p);
@@ -409,7 +437,7 @@ async function demarrer(dernier) {
   if (dernier) await ouvrir(dernier);
   await recuperer(dernier);
   document.body.classList.remove('ouverture');
-  menage();
+  await menage();
 }
 
 /* ---------- lecture ---------- */
@@ -470,7 +498,9 @@ const ROLES = {
 };
 let armee = null; // la piste qui recevra la prochaine prise
 const chante = p => p.genre === 'voix' && !p.corde; // une guitare ou une basse au micro n'est pas une voix
-const pisteArmee = () => projet.pistes.find(p => p.id === armee && p.genre === 'voix');
+const pisteArmee = () => projet.pistes.find(p => p.id === armee && p.genre === 'voix' && (duo?.permis(p.id) ?? true));
+// Ses propres voix d'abord : dans un duo, celles des autres demandent leur accord.
+const mesVoix = () => { const v = projet.pistes.filter(chante), m = v.filter(p => duo?.permis(p.id) ?? true); return m.length ? m : v; };
 function creerRole(role) {
   const n = projet.pistes.filter(p => p.role === role).length, [, volume, e] = ROLES[role];
   return { id: nouvelId(), genre: 'voix', role, nom: n ? `${role} ${n + 1}` : role, volume, muet: false, ajust: 0, effets: { ...NEUTRE, ...e, cote: (e.cote || 0) * (n % 2 ? 1 : -1) || 0 }, morceaux: [] };
@@ -657,7 +687,7 @@ const TAILLES = [18, 22, 27, 33];
 function montrerTexte(oui) { vueTexte = oui; accueil = false; afficher(); scrollTo(0, 0); }
 $('texte').onclick = () => montrerTexte(!vueTexte);
 $('mon-texte').onclick = () => montrerTexte(true);
-$('mots').oninput = () => { projet.texte = $('mots').value; sauver(); };
+$('mots').oninput = () => { projet.texte = $('mots').value; sauver(); duo?.vite(); };
 function taille(px) { document.body.style.setProperty('--mots', px + 'px'); }
 $('taille').onclick = () => {
   const i = (TAILLES.indexOf(+localStorage.getItem('radlabo-taille') || 22) + 1) % TAILLES.length;
@@ -760,7 +790,7 @@ function reglageCalage(p, corps) {
     const v = +r.value;
     l.querySelector('output').textContent = v ? `${Math.abs(v)} ms ${v > 0 ? 'plus tôt' : 'plus tard'}` : 'Calé';
     r.style.setProperty('--v', (v + 600) / 12 + '%');
-    garder.hidden = !v;
+    garder.hidden = !v || !(duo?.aMoi(p.id) ?? true); // le retard d'une autre personne n'est pas le mien
   };
   const appliquer = () => { p.ajust = r.value / 1000; montrer(); redessiner(); valider(); if (moteur.joue()) lire(); };
   r.value = Math.round((p.ajust || 0) * 1000); montrer();
@@ -809,6 +839,7 @@ function afficher() {
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
     d.classList.toggle('armee', voix && p.id === armee && !prise); if (voix && !p.morceaux.length && !prise) d.classList.add('libre');
     d.querySelector('button').onclick = () => reglages(p);
+    const qui = duo?.auteur(p.id); if (qui) { d.querySelector('button').append(qui.rond); d.querySelector('button').setAttribute('aria-label', `Réglages de ${p.nom}, piste de ${qui.nom}`); }
     d.querySelector('.nom').textContent = beat ? p.motif.style : p.nom;
     // Rend la bande « cliquable » : sinon Chrome dévie le doigt vers le bouton voisin.
     d.querySelector('.bande').onclick = e => e.stopPropagation();
@@ -1029,6 +1060,8 @@ async function rafraichirBeat(p) {
   valider(); redessiner();
 }
 async function changerTempo(bpm, premier = projet.premier || 0) {
+  const autres = duo ? projet.pistes.filter(p => (p.motif || p.prises || p.compo) && !duo.permis(p.id)).map(p => p.id) : []; // changer la vitesse change aussi ces pistes
+  if (autres.length) return duo.demander(autres);
   bpm = Math.max(50, Math.min(220, Math.round(bpm * 100) / 100));
   const avant = projet.tempo || TEMPO, premier0 = projet.premier || 0, beats = projet.pistes.filter(p => p.motif);
   projet.tempo = bpm; projet.premier = premier;
@@ -1465,7 +1498,7 @@ function lireLecons(LECONS, retour, n = 0) {
 /* ---------- nettoyer le son ---------- */
 const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Naturel'], ['studio', 'Studio', 'Rattrape le micro'], ['fort', 'Fort', 'Pièce bruyante']];
 function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
-  if (occupe) return; const lot = () => (piste ? [piste] : projet.pistes.filter(p => chante(p) && p.morceaux.length)), tous = lot();
+  if (occupe) return; const lot = () => (piste ? [piste] : mesVoix().filter(p => p.morceaux.length)), tous = lot();
   if (!tous.length) return dire('Enregistre ta voix d\'abord, puis reviens la nettoyer.');
   const corps = ouvrirPanneau('Nettoyer le son'); $('ecouter').hidden = false;
   texte(corps, '<b>Doux</b> enlève le souffle et les petits bruits. <b>Studio</b> corrige aussi le son d\'un micro moyen : voix sourde, nasillarde ou irrégulière. Ta prise d\'origine reste intacte.');
@@ -1492,6 +1525,7 @@ const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Vol
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
+  if (duo && !duo.permis(p.id)) return duo.demander([p.id]);
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
   const beat = p.genre === 'batterie';
   if ((choix === 'calage' && !voix) || (choix === 'accord' && !chante(p)) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
@@ -1777,9 +1811,9 @@ const atelier = creerAtelier({
     occupe = false; valider(); afficher(); dire(vide ? 'Aucun morceau posé : j\'ai répété ton motif.' : 'Ta prod est dans le studio.', 2500);
   },
 });
-function ouvrirAtelier(p) { if (occupe || prise || jeu) return; if (moteur.joue()) pause(); moteur.reveiller().catch(() => {}); atelier.ouvrir(p); }
+function ouvrirAtelier(p) { if (occupe || prise || jeu) return; if (duo && !duo.permis(p.id)) return duo.demander([p.id]); if (moteur.joue()) pause(); moteur.reveiller().catch(() => {}); atelier.ouvrir(p); }
 function panneauAtelier() {
-  if (occupe) return; const p = projet.pistes.find(x => x.compo);
+  if (occupe) return; const p = projet.pistes.find(x => x.compo && (duo?.permis(x.id) ?? true));
   if (p && !accueil) return ouvrirAtelier(p);
   if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
   const corps = ouvrirPanneau('Créer une prod'); $('fermer').textContent = 'Annuler'; texte(corps, 'Pars d\'un style déjà monté, avec batterie, basse et mélodie, puis change tout ce que tu veux.');
@@ -1875,7 +1909,7 @@ function panneauMixage(fait) {
     [...ab.children].forEach((b, i) => { b.onclick = () => { ecouteAvant = i === 0; montrer(); if (moteur.joue()) moteur.arreter(); lire(); }; }); montrer();
     texte(corps, 'Comparé au même volume, pour que ton oreille juge le son et pas la puissance.').className = 'aide';
   }
-  bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
+  bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => duo?.demander(projet.pistes.map(p => p.id)) || travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
     const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), style: m?.style || 'Équilibré', avance, arret });
     if (!r) return null;
     const L = await mesurer(ancien.pistes, sons, duree(), ancien.maitre || null), g = MASTERS[r.maitre.style].cible - L;
@@ -1940,6 +1974,59 @@ const communaute = communauteActive ? creerCommunaute({
   onglet: $('menu').querySelector('[data-vue=communaute]'), libre: () => accueil && !occupe && !prise,
 }) : null;
 $('menu').querySelector('[data-vue=communaute]').hidden = !communaute;
+/* ---------- duo ---------- */
+let doigt = false; // un doigt est posé sur l'écran
+for (const [e, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(e, () => { doigt = v; }, true);
+$('duo-barre').hidden = true;
+const duo = communaute ? creerDuo({
+  dire, ouvrirPanneau, fermer: () => $('panneau').close(), bouton, texte, projet: () => projet, enPrise: () => !!prise,
+  // On ne touche à rien pendant une prise, un réglage ou un geste sur la timeline.
+  libre: () => !accueil && !occupe && !prise && !jeu && !doigt && !$('panneau').open && !$('atelier').open && !$('tiroir').open,
+  sauver: () => sauverVite(), voirCommunaute, montrerPistes: () => { if (!accueil && !prise) afficher(); },
+  assurerNom: async () => { if (!projet.nom && (projet.pistes.length || projet.texte)) { projet.nom = await nommer(projet); montrerNom(); } },
+  creerProjet: async nom => { const p = { ...projetNeuf(), nom: nom || 'Notre duo', duo: true, modifie: Date.now() }; await stockage.ecrire('projets', p); return p.id; },
+  ouvrirProjet: async id => { if (!accueil) await allerAccueil(); moteur.reveiller().catch(() => {}); await ouvrir(id); },
+  oublierMarque: pr => { delete pr.duo; if (pr === projet) sauverVite(); },
+  preparer: async (p, tempo) => { await chargerSons([p], tempo); await accorderTout({ pistes: [p], cle: projet.cle }); },
+  rendreMuette: p => { p.muet = !p.muet; moteur.regler(p); valider(); afficher(); },
+  ouvrirReglages: id => { const p = projet.pistes.find(p => p.id === id); if (p && !accueil && !prise) reglages(p); },
+  appliquer: recevoirDuo, barre: $('duo-barre'), menu: $('duo-inviter'), demande: $('duo-demande'),
+}) : null;
+$('mon-duo').hidden = !duo; if (!duo) $('duo-inviter').hidden = true;
+$('mon-duo').onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); duo.accueillir(() => { $('panneau').close(); sons.clear(); changerDeProjet(projetNeuf()); accueil = false; afficher(); scrollTo(0, 0); duo.panneau(); }); } };
+$('duo-inviter').onclick = () => { if (!occupe && !prise) duo.panneau(); };
+// Pose les changements des autres, y compris dans l'historique : « annuler » ne défait que ce que j'ai fait, moi.
+async function recevoirDuo({ pistes, meta }, ordres) {
+  occupe = true;
+  try {
+    const poser = (pr, vrai) => {
+      if (meta['@base']) for (const k of ['tempo', 'premier', 'cle']) { if (meta['@base'][k] == null) delete pr[k]; else pr[k] = meta['@base'][k]; }
+      if ('@maitre' in meta) { if (meta['@maitre']) pr.maitre = meta['@maitre']; else delete pr.maitre; }
+      for (const { id, piste, neuve } of pistes) {
+        const i = pr.pistes.findIndex(p => p.id === id);
+        if (!piste) { if (i >= 0) pr.pistes.splice(i, 1); }
+        else if (i >= 0) { const p = pr.pistes[i], muet = p.muet; for (const k of Object.keys(p)) delete p[k]; Object.assign(p, vrai ? piste : structuredClone(piste), { muet }); }
+        else if (neuve || vrai) pr.pistes.push(vrai ? piste : structuredClone(piste));
+      }
+      const rang = new Map(pr.pistes.map((p, i) => [p.id, ordres[p.id] ?? 1e6 + i])); pr.pistes.sort((a, b) => rang.get(a.id) - rang.get(b.id) || (a.id < b.id ? -1 : 1));
+    };
+    poser(projet, true);
+    if (typeof meta['@nom'] === 'string' && meta['@nom']) { projet.nom = meta['@nom'].slice(0, 60); montrerNom(); }
+    if ('@texte' in meta) { projet.texte = meta['@texte']; const z = $('mots'), a = z.selectionStart, h = z.scrollTop; z.value = projet.texte; if (document.activeElement === z) z.setSelectionRange(a, a); z.scrollTop = h; }
+    await chargerSons(projet.pistes, projet.tempo); await accorderTout(projet);
+    const revoir = pile => pile.map(s => { const o = JSON.parse(s); poser(o, false); return JSON.stringify(o); });
+    passe = revoir(passe); futur = revoir(futur); present = photo();
+    while (passe.length && passe.at(-1) === present) passe.pop(); while (futur.length && futur.at(-1) === present) futur.pop();
+    oublierSons();
+  } finally { occupe = false; }
+  if (pistes.length || meta['@base'] || '@maitre' in meta) {
+    reglerMetro(); const joue = moteur.joue(), t = moteur.ou();
+    const doux = joue && !meta['@base'] && !('@maitre' in meta) && pistes.every(x => x.piste && moteur.connait(x.id));
+    if (doux) for (const x of pistes) { const p = projet.pistes.find(p => p.id === x.id); moteur.regler(p); moteur.remplacer(p, sons); }
+    else { moteur.arreter(); moteur.allerA(Math.min(t, duree())); if (joue && duree()) lire(); }
+    afficher();
+  }
+}
 for (const b of $('menu').children) b.onclick = () => allerVue(b.dataset.vue);
 $('restaurer').onchange = e => { const f = e.target.files[0]; e.target.value = ''; restaurer(f); };
 for (const [nom, r] of Object.entries(RYTHMES)) {
@@ -1980,8 +2067,8 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classLi
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('depot'); importer(e.dataTransfer.files[0]); });
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
-$('accorder').onclick = () => { const v = projet.pistes.filter(chante); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
-$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = projet.pistes.filter(chante); if (v.length) reglages(v.at(-1), 'effets'); };
+$('accorder').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
+$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
 /* les deux tiroirs du studio : ajouter un son, travailler la voix */
 function ouvrirTiroir(quoi) { if (occupe || prise) return; $('t-ajouter').hidden = quoi !== 'ajouter'; $('t-voix').hidden = quoi !== 'voix'; $('tiroir-titre').textContent = quoi === 'voix' ? 'Ma voix' : 'Ajouter au morceau'; $('tiroir').showModal(); }
 $('g-ajouter').onclick = () => ouvrirTiroir('ajouter'); $('g-voix').onclick = () => ouvrirTiroir('voix');
@@ -2012,4 +2099,8 @@ requestAnimationFrame(image);
 const invitation = communaute && /^#invitation=([A-Za-z0-9-]{8,20})$/.exec(location.hash)?.[1];
 if (invitation) { history.replaceState(null, '', location.pathname); communaute.inviterAvec(invitation); }
 const versCommunaute = invitation || communaute?.revientDeGoogle;
-Promise.resolve(demarrer(versCommunaute ? '' : dernierOuvert)).then(() => { if (versCommunaute) allerVue('communaute'); });
+// Un lien de duo ouvre directement la page pour entrer.
+const lienDuo = () => { const m = duo && /^#duo=[A-Za-z0-9-]{8,20}$/.exec(location.hash)?.[0]; if (m) history.replaceState(null, '', location.pathname); return m; };
+const versDuo = lienDuo();
+Promise.resolve(demarrer(versCommunaute || versDuo ? '' : dernierOuvert)).then(() => { if (versCommunaute) allerVue('communaute'); if (versDuo) duo.rejoindre(versDuo); });
+addEventListener('hashchange', () => { const m = lienDuo(); if (m && !occupe && !prise) duo.rejoindre(m); });
