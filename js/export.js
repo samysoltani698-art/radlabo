@@ -19,11 +19,16 @@ export async function exporter({ pistes, sons, duree, nom, format, avance, arret
   let max = 0;
   for (const d of canaux) for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) { const v = Math.abs(d[j]); if (v > max) max = v; } await souffler(); }
   if (max < .0005) throw new Error('silence');
-  const gain = Math.min(4, .97 / max) * 32767; // un morceau trop bas est remonté, l'équilibre des pistes ne change pas
-  const entiers = [];
+  const gain = Math.min(4, .97 / max); // un morceau trop bas est remonté, l'équilibre des pistes ne change pas
+  return encoder({ canaux, taux: mix.sampleRate, gain, nom, format, avance, arret, debit });
+}
+
+// Transforme des canaux sonores en fichier. avance va de .25 à 1.
+export async function encoder({ canaux, taux, gain = 1, nom, format, avance, arret, debit = 256 }) {
+  const n = canaux[0].length, bloc = 1 << 19, entiers = [];
   for (const d of canaux) {
     const e = new Int16Array(n);
-    for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) e[j] = Math.round(d[j] * gain); await souffler(); }
+    for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) e[j] = Math.max(-32768, Math.min(32767, Math.round(d[j] * gain * 32767))); await souffler(); }
     entiers.push(e);
   }
   if (arret.oui) return null;
@@ -34,8 +39,8 @@ export async function exporter({ pistes, sons, duree, nom, format, avance, arret
       arret.couper = () => ok(null);
       ouvrier.onerror = e => non(new Error(e.message || 'fichier'));
       ouvrier.onmessage = ({ data }) => { if (data.erreur) non(new Error(data.erreur)); else if (data.fichier) ok(data.fichier); else avance(.25 + data.avance * .75); };
-      ouvrier.postMessage({ debit, format, gauche, droite, taux: mix.sampleRate, titre: nom }, [gauche.buffer, droite.buffer]);
+      ouvrier.postMessage({ debit, format, gauche, droite, taux, titre: nom }, [gauche.buffer, droite.buffer]);
     });
-    return blob && Object.assign(new File([blob], nomFichier(nom, format), { type: blob.type }), { onde, duree: n / mix.sampleRate });
+    return blob && Object.assign(new File([blob], nomFichier(nom, format), { type: blob.type }), { onde, duree: n / taux });
   } finally { ouvrier.terminate(); }
 }

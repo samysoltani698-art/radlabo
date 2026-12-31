@@ -61,7 +61,7 @@ export async function mixerPourMoi({ pistes, sons, duree, style = 'Équilibré',
   const voix = actives.filter(p => p.genre === 'voix' && Number.isFinite(mesures.get(p).L)), fonds = actives.filter(p => p.genre !== 'voix' && Number.isFinite(mesures.get(p).L));
   const longueur = p => p.morceaux.reduce((s, m) => s + m.duree, 0), chef = [...voix].sort((a, b) => longueur(b) - longueur(a))[0];
   const cibles = new Map(); let cote = -1;
-  for (const p of fonds) cibles.set(p, p.bruit ? -21 : p.genre === 'batterie' && fonds.some(x => x.genre === 'prod' && !x.bruit) ? -19 : -17.5);
+  for (const p of fonds) cibles.set(p, p.bruit ? -21 : p.genre === 'instrument' ? (fonds.some(x => x.genre === 'prod' && !x.bruit) ? -22 : -19) : p.genre === 'batterie' && fonds.some(x => x.genre === 'prod' && !x.bruit) ? -19 : -17.5);
   for (const p of voix) {
     // Une voix posée en même temps que la principale est une doublure : plus discrète, et sur le côté.
     const doublure = p !== chef && p.morceaux.reduce((s, m) => s + present(chef, m.debut, m.debut + m.duree), 0) > longueur(p) * .5;

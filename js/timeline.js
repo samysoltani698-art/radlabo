@@ -38,8 +38,9 @@ export function suivre(t) {
   debutVue = t - visible() * .12; borner(); dessinerTout();
 }
 
+const TEINTES = { prod: ['#102a1b', '#1f5136', '#5fae82'], voix: ['#2a210d', '#54411a', '#d8ae4a'], batterie: ['#0c2628', '#1b4f52', '#7fd6d0'], instrument: ['#232a0c', '#47551a', '#c6de6a'] }; // fond, fond choisi, dessin
 export function dessinerPiste(p, bande) {
-  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, voix = p.genre === 'voix', beat = p.genre === 'batterie';
+  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, teinte = TEINTES[p.genre] || TEINTES.prod;
   const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;
   const ordre = [...p.morceaux].sort((a, b) => (a.id === choisi) - (b.id === choisi)); // le morceau choisi passe devant
   for (const m of ordre) {
@@ -47,11 +48,11 @@ export function dessinerPiste(p, bande) {
     if (x1 < 0 || x0 > l) continue;
     const vu = m.id && m.id === choisi;
     g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9);
-    g.fillStyle = vu ? (voix ? '#54411a' : beat ? '#1b4f52' : '#1f5136') : voix ? '#2a210d' : beat ? '#0c2628' : '#102a1b'; g.fill();
+    g.fillStyle = teinte[vu ? 1 : 0]; g.fill();
     const son = direct ? enPrise : app.sons.get(m.son);
     if (son?.pics) {
       g.save(); g.clip();
-      g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : voix ? '#d8ae4a' : beat ? '#7fd6d0' : '#5fae82';
+      g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : teinte[2];
       const fin = Math.min(son.boucle ? Infinity : son.pics.length, Math.floor((m.decalage + m.duree) * PICS_PAR_SECONDE)); // rien après la coupe
       const pas = Math.max(3 * parPx, 1 / PICS_PAR_SECONDE); // en secondes
       for (let q = Math.floor(Math.max(0, v0 - debut) / pas); q * pas < Math.min(m.duree, v0 + span - debut); q++) {

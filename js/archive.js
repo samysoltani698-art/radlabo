@@ -2,7 +2,7 @@
 import * as stockage from './stockage.js';
 const ENTETE = 'RADLABO1';
 
-const sonsDe = p => [...new Set(p.pistes.filter(x => !x.motif).flatMap(x => x.morceaux.map(m => m.son)))]; // la batterie se refabrique
+const sonsDe = p => [...new Set(p.pistes.filter(x => !x.motif && !x.prises).flatMap(x => x.morceaux.map(m => m.son)))]; // la batterie se refabrique
 
 export async function creerArchive(projets) {
   const parts = [], liste = [];
@@ -18,8 +18,9 @@ export async function creerArchive(projets) {
 
 const texte = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const nombre = v => typeof v === 'number' && Number.isFinite(v);
+const jouable = x => typeof x.instrument === 'string' && x.prises && typeof x.prises === 'object' && Object.values(x.prises).every(r => r && [r.a, r.premier, r.duree].every(nombre) && r.duree > 0 && r.duree <= 900 && (!r.tempo || nombre(r.tempo)) && Array.isArray(r.notes) && r.notes.length <= 20000 && r.notes.every(n => Array.isArray(n) && n.every(nombre) && n[0] >= 0 && n[0] < 128)) && Array.isArray(x.morceaux) && x.morceaux.every(m => m && x.prises[m.prise]);
 // Un fichier peut être abîmé ou bricolé : on ne garde que ce qui ressemble vraiment à un projet.
-const valable = p => p && typeof p === 'object' && typeof p.id === 'string' && Array.isArray(p.pistes) && p.pistes.length <= 50 && p.pistes.every(x => x && typeof x.id === 'string' && ['prod', 'voix', 'batterie'].includes(x.genre)
+const valable = p => p && typeof p === 'object' && typeof p.id === 'string' && Array.isArray(p.pistes) && p.pistes.length <= 50 && p.pistes.every(x => x && typeof x.id === 'string' && ['prod', 'voix', 'batterie', 'instrument'].includes(x.genre) && (x.genre !== 'instrument' || jouable(x))
   && (x.genre !== 'batterie' || (x.motif && typeof x.motif.style === 'string' && x.motif.grille && nombre(p.tempo) && p.tempo >= 50 && p.tempo <= 220))
   && Array.isArray(x.morceaux) && x.morceaux.length && x.morceaux.every(m => m && typeof m.son === 'string' && [m.debut, m.decalage, m.duree].every(nombre)));
 

@@ -1,0 +1,25 @@
+// Étape 14 : convertisseur de fichiers personnels.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { writeFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chromium, fic, serveur, sf, url, vues } from './outils.mjs';
+const ok = t => console.log('✓', t), son = 'sine=frequency=440:duration=6:sample_rate=48000';
+sf('-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=6', '-f', 'lavfi', '-i', son, '-c:v', 'libvpx', '-c:a', 'libopus', '-shortest', fic('Mon freestyle.webm'));
+sf('-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=6', '-f', 'lavfi', '-i', son, '-c:v', 'libx264', '-c:a', 'libmp3lame', '-shortest', fic('clip.mp4'));
+sf('-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=2', '-c:v', 'libvpx', fic('muet.webm'));
+sf('-f', 'lavfi', '-i', 'aevalsrc=0.5*sin(2*PI*300*t)|0.5*sin(2*PI*600*t):d=3:s=44100', fic('stereo.wav'));
+sf('-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '620', '-b:a', '8k', fic('long.mp3')); writeFileSync(fic('faux.mp4'), 'pas une vidéo');
+const nav = await chromium.launch(), erreurs = [], c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true }), p = await c.newPage();
+p.on('pageerror', e => erreurs.push(e.stack)); await p.goto(url); await p.waitForTimeout(300);
+const vue = n => p.waitForTimeout(250).then(() => p.screenshot({ path: join(vues, n + '.png') })), choisir = async f => { if (await p.locator('#panneau').isVisible()) await p.click('#fermer'); await p.tap('#convertir'); await p.setInputFiles('#panneau input[type=file]', fic(f)); };
+const brut = f => { const b = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-ac', '2', '-f', 'f32le', '-ar', '44100', '-'], { maxBuffer: 1e8 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+const amp = (x, k, f) => { let a = 0, b = 0, n = x.length / 2; for (let i = 0; i < n; i++) { a += x[2 * i + k] * Math.cos(2 * Math.PI * f * i / 44100); b += x[2 * i + k] * Math.sin(2 * Math.PI * f * i / 44100); } return 2 * Math.hypot(a, b) / n; };
+const recuperer = async (mot, vers) => { await p.click(`#panneau >> text=${mot}`); await p.waitForSelector('text=C\'est prêt'); const [d] = await Promise.all([p.waitForEvent('download'), p.click('text=Télécharger')]); await d.saveAs(fic(vers)); return d.suggestedFilename(); };
+await vue('c-accueil'); await p.tap('#convertir'); await vue('c-choisir'); await choisir('Mon freestyle.webm'); await p.waitForSelector('text=MP3 · léger'); await vue('c-formats');
+assert.equal(await recuperer('MP3 · léger', 'a.mp3'), 'Mon freestyle.mp3'); let x = brut(fic('a.mp3')); assert(Math.abs(x.length / 88200 - 6) < .15); assert(amp(x, 0, 440) > .05); assert.equal(readFileSync(fic('a.mp3')).subarray(0, 3).toString(), 'ID3'); ok('vidéo WebM vers MP3');
+await choisir('clip.mp4'); if (await Promise.race([p.waitForSelector('text=MP3 · léger').then(() => 1), p.waitForSelector('.souci').then(() => 0)])) { await recuperer('WAV · qualité', 'b.wav'); x = brut(fic('b.wav')); assert(Math.abs(x.length / 88200 - 6) < .15 && amp(x, 1, 440) > .05); ok('vidéo MP4 vers WAV'); } else console.log('  MP4 non lisible par ce navigateur de test');
+await choisir('stereo.wav'); await recuperer('WAV · qualité', 'c.wav'); x = brut(fic('c.wav')); assert(Math.abs(amp(x, 0, 300) - .5) < .01 && amp(x, 0, 600) < .01 && Math.abs(amp(x, 1, 600) - .5) < .01); ok('stéréo et volume intacts');
+for (const [f, m] of [['muet.webm', /son lisible/], ['faux.mp4', /son lisible/], ['long.mp3', /10 minutes/]]) { await choisir(f); await p.waitForSelector('.souci'); assert.match(await p.textContent('.souci'), m); } await vue('c-souci'); ok('fichiers muets, illisibles ou trop longs : message clair');
+await choisir('Mon freestyle.webm'); await p.click('text=Ouvrir dans un nouveau projet'); await p.waitForSelector('.piste'); await p.waitForTimeout(300); assert.equal(await p.textContent('#nom-projet'), 'Mon freestyle'); await p.reload(); await p.waitForSelector('.piste'); ok('converti puis ouvert dans un projet');
+assert.deepEqual(erreurs, []); ok('aucune erreur'); await nav.close(); serveur.close();

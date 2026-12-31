@@ -11,7 +11,8 @@ import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etir
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
 import { actif as communauteActive, creerCommunaute } from './communaute.js';
-import { FORMATS, exporter, nomFichier } from './export.js';
+import { INSTRUMENTS as SONS_JEU, FAMILLES, instrumentDe, note, rendrePrise, notesDe, accordsDe } from './instruments.js';
+import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
 import { trouverTempo } from './tempo.js';
@@ -79,7 +80,7 @@ function valider() {
 function oublierSons() { // libère la mémoire des sons devenus inaccessibles, même en annulant
   const tout = [...passe, present, ...futur].join();
   // Les boucles de batterie se refabriquent : on ne garde que les 8 dernières, pour ménager la mémoire du téléphone.
-  const beats = [...sons.keys()].filter(id => id.startsWith('beat-') && !present.includes(id)).slice(0, -8);
+  const beats = [...sons.keys()].filter(id => /^(beat|jeu)-/.test(id) && !present.includes(id)).slice(0, -8);
   for (const id of sons.keys()) if (!tout.includes(id) || beats.includes(id)) sons.delete(id);
 }
 async function remonter(de, vers) {
@@ -89,7 +90,7 @@ async function remonter(de, vers) {
   vers.push(present); present = de.pop();
   Object.assign(projet, { tempo: undefined, premier: undefined, cle: undefined, maitre: undefined }, JSON.parse(present)); reglerMetro();
   occupe = true;
-  try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); await accorderTout(projet); } finally { occupe = false; }
+  try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); for (const p of projet.pistes) await assurerJeu(p); await accorderTout(projet); } finally { occupe = false; }
   moteur.allerA(Math.min(t, duree()));
   afficher(); sauverVite();
   if (jouait && duree()) lire();
@@ -185,7 +186,7 @@ async function lireProjets() {
 }
 const dureeDe = p => Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
 function ligneProjet(p) {
-  const d = document.createElement('div'), long = dureeDe(p), genres = [['prod', 'prod'], ['voix', 'voix'], ['batterie', 'batterie']].filter(([g]) => p.pistes.some(x => x.genre === g)).map(x => x[1]);
+  const d = document.createElement('div'), long = dureeDe(p), genres = [['prod', 'prod'], ['voix', 'voix'], ['batterie', 'batterie'], ['instrument', 'instruments']].filter(([g]) => p.pistes.some(x => x.genre === g)).map(x => x[1]);
   d.className = 'projet';
   d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
   d.querySelector('b').textContent = p.nom;
@@ -369,7 +370,8 @@ async function ouvrir(id) {
   dire('Ouverture de ton projet…', 0);
   let perdus = 0;
   sons.clear();
-  for (const idSon of new Set(p.pistes.flatMap(x => x.morceaux.map(m => m.son)))) {
+  for (const x of p.pistes) try { await assurerJeu(x); } catch (e) { console.warn(e); perdus++; }
+  for (const idSon of new Set(p.pistes.filter(x => !x.prises).flatMap(x => x.morceaux.map(m => m.son)))) {
     try {
       const beat = p.pistes.find(x => x.motif && x.morceaux.some(m => m.son === idSon));
       if (beat) { sons.set(idSon, await faireBeat(beat.motif, p.tempo)); continue; }
@@ -706,9 +708,9 @@ function afficher() {
   $('pistes').textContent = '';
   for (const p of prise ? [...projet.pistes, prise.piste] : projet.pistes) {
     const voix = p.genre === 'voix', beat = p.genre === 'batterie', d = document.createElement('div');
-    d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : '') + (p.muet ? ' muette' : '');
-    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
-    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? 'Voix' : beat ? 'Batterie' : 'Prod';
+    const jeuP = p.genre === 'instrument'; d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : jeuP ? ' instrument' : '') + (p.muet ? ' muette' : '');
+    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
+    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? 'Voix' : beat ? 'Batterie' : jeuP ? 'Joué' : p.bruit ? 'FX' : 'Prod';
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
     d.querySelector('button').onclick = () => reglages(p);
     d.querySelector('.nom').textContent = beat ? p.motif.style : p.nom;
@@ -729,7 +731,8 @@ function image(temps) {
   requestAnimationFrame(image);
   const total = longueur();
   if (prise) suivrePrise(total);
-  if (!prise && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); if (boucler && $('panneau').open) lire(); }
+  if (jeu?.pret && !moteur.joue()) finirJeu();
+  if (!prise && !jeu && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); if (boucler && $('panneau').open) lire(); }
   const t = Math.min(total, moteur.ou()), part = total ? t / total : 0;
   const cle = total && !prise ? `${t}|${moteur.joue()}|${innerWidth}|${innerHeight}` : temps;
   if (cle === dernierDessin) return; // rien n'a bougé : on économise la batterie
@@ -791,7 +794,7 @@ timeline.brancherTimeline({
   conteneur: $('pistes'), regle: $('regle'), sons, nouvelId,
   pistes: () => projet.pistes, prise: () => prise, occupe: () => occupe, longueur, position: () => moteur.ou(),
   temps: p => { // la batterie se colle aux temps
-    if (p.genre !== 'batterie') return [];
+    if (p.genre !== 'batterie' && !(p.prises && projet.tempo)) return [];
     const b = 60 / projet.tempo, r = [];
     for (let t = projet.premier || 0; t < longueur() + 30; t += b) r.push(t);
     return r;
@@ -832,6 +835,43 @@ function publierProjet() {
     catch (e) { if (e.message !== 'silence') throw e; dire('Ce passage est silencieux. Choisis un autre début.', 4500); return null; }
     finally { occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop); }
   } });
+}
+/* ---------- convertisseur : les fichiers de l'utilisateur, sans rien envoyer ---------- */
+const CONVERTIR_MAX = 300e6; // au-delà, un téléphone manque de mémoire
+function panneauConvertir() {
+  if (occupe) return;
+  const corps = ouvrirPanneau('Convertir un fichier'); $('fermer').textContent = 'Fermer';
+  texte(corps, 'Récupère le son d\'une <b>vidéo</b> de ton téléphone, ou change le format d\'un <b>son</b>. Tout se passe sur ton appareil.');
+  const l = document.createElement('label'); l.className = 'pilule grand or'; l.tabIndex = 0; l.setAttribute('role', 'button');
+  l.innerHTML = 'Choisir un fichier<input type="file" accept="video/*,audio/*,.mp4,.mov,.webm,.mp3,.wav,.m4a" hidden>'; corps.append(l);
+  const i = l.firstElementChild; l.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
+  i.onchange = () => { if (i.files[0]) lireAConvertir(i.files[0]); };
+}
+async function lireAConvertir(f) {
+  const rater = m => { panneauConvertir(); const s = texte($('panneau-corps'), m); s.className = 'souci'; s.setAttribute('role', 'alert'); };
+  if (f.size > CONVERTIR_MAX) return rater('Ce fichier dépasse 300 Mo : trop lourd pour un téléphone. Raccourcis la vidéo, puis réessaie.');
+  const corps = ouvrirPanneau('J\'écoute ton fichier…'); $('fermer').textContent = 'Annuler'; corps.innerHTML = '<progress aria-label="Avancement"></progress>';
+  let parti = false; const stop = () => { parti = true; }; $('panneau').addEventListener('close', stop, { once: true });
+  let tampon = null, long = false;
+  try { long = await moteur.dureeFichier(f) > moteur.DUREE_MAX; if (!long && !parti) tampon = await moteur.decoder(await f.arrayBuffer()); } catch (e) { console.warn(e); }
+  $('panneau').removeEventListener('close', stop); if (parti) return;
+  if (long || tampon?.duration > moteur.DUREE_MAX) return rater('Ce fichier dépasse 10 minutes. Raccourcis-le, puis réessaie.');
+  if (!tampon?.length) return rater('Je ne trouve pas de son lisible dans ce fichier. Il est peut-être muet, protégé ou dans un format que ton navigateur ne connaît pas.');
+  const nom = f.name.replace(/\.[^.]+$/, '') || 'Son', page = ouvrirPanneau('Convertir en…'); $('fermer').textContent = 'Fermer';
+  const t = document.createElement('p'); t.className = 'fichier'; t.textContent = `${nom} · ${horloge(tampon.duration)}`; page.append(t);
+  const faire = async format => {
+    if (occupe) return null; occupe = true; garderEcran(true);
+    const c = ouvrirPanneau('Je convertis…'), arret = {}, arreter = () => { arret.oui = true; arret.couper?.(); }; $('fermer').textContent = 'Annuler'; c.innerHTML = '<progress max="1" value="0" aria-label="Avancement"></progress>'; $('panneau').addEventListener('close', arreter, { once: true });
+    const g = tampon.getChannelData(0); let r = null, rate = false;
+    try { r = await encoder({ canaux: [g, tampon.numberOfChannels > 1 ? tampon.getChannelData(1) : g], taux: tampon.sampleRate, nom, format, arret, avance: v => { const b = c.querySelector('progress'); if (b) b.value = v; } }); } catch (e) { console.warn(e); rate = true; }
+    occupe = false; garderEcran(false); $('panneau').removeEventListener('close', arreter);
+    if (arret.oui) { dire('Conversion annulée.', 2000); return null; }
+    if (rate || !r) { rater('La conversion n\'a pas marché. Ferme tes autres applis et réessaie.'); return null; }
+    return r;
+  };
+  bouton(page, 'MP3 · léger, à partager', 'or', async () => { const r = await faire('mp3'); if (r) fichierPret(r); });
+  bouton(page, 'WAV · qualité maximale', '', async () => { const r = await faire('wav'); if (r) fichierPret(r); });
+  bouton(page, accueil ? 'Ouvrir dans un nouveau projet' : 'Ajouter à mon projet', '', async () => { const r = await faire('mp3'); if (r) { $('panneau').close(); importer(r); } });
 }
 async function lancerExport(format) {
   if (occupe) return;
@@ -1241,7 +1281,7 @@ function panneauCle(p, trouve) {
   grille('notes', NOTES.map((nom, i) => [nom, () => c().note === i && c().gamme !== 'toutes', { note: i }]));
   for (const [b] of boutons.slice(-12)) { const f = b.onclick; b.onclick = () => { if (c().gamme === 'toutes') projet.cle = { ...c(), gamme: 'mineur' }; f(); }; }
   texte(corps, 'Mineur : plutôt triste ou sombre, fréquent en rap. Majeur : plutôt joyeux. « Toutes » : si tu ne sais pas.');
-  bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
+  bouton(corps, p.apres ? 'Retour à l\'instrument' : 'Retour à l\'autotune', '', () => (p.apres ? (valider(), p.apres()) : reglages(p, 'accord')));
   montrer();
 }
 
@@ -1306,19 +1346,19 @@ function lireLecons(LECONS, retour, n = 0) {
 }
 
 /* ---------- réglages d'une piste ---------- */
-const ONGLETS = { rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
+const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
   const beat = p.genre === 'batterie';
-  if (((choix === 'calage' || choix === 'accord') && !voix) || (choix === 'rythme' && !beat)) choix = 'volume';
+  if (((choix === 'calage' || choix === 'accord') && !voix) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
   boucler = choix === 'rythme';
   onglet = choix;
   $('ecouter').hidden = false;
   const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
   for (const [cle, nom] of Object.entries(ONGLETS)) {
-    if (((cle === 'calage' || cle === 'accord') && !voix) || (cle === 'rythme' && !beat)) continue;
+    if (((cle === 'calage' || cle === 'accord') && !voix) || (cle === 'rythme' && !beat) || (cle === 'son' && !p.prises)) continue;
     const b = document.createElement('button');
     b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
     b.onclick = () => reglages(p, cle);
@@ -1326,7 +1366,7 @@ function reglages(p, choix = onglet) {
   }
   const page = document.createElement('div');
   corps.append(o, page);
-  ({ rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
+  ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
 }
 
 function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
@@ -1411,6 +1451,130 @@ function nommerPreset(p) {
   i.type = 'text'; i.maxLength = 24; i.placeholder = 'Ex. : Ma voix refrain'; i.setAttribute('aria-label', 'Nom du preset'); i.enterKeyHint = 'done'; corps.append(i);
   const garder = () => { const nom = i.value.trim(); if (!nom) return i.focus(); if (ecrireMiens([...lireMiens().filter(x => x.nom !== nom), { nom, effets: effetsDe(p), accord: p.accord }])) { dernierRayon = MIENS; reglages(p, 'effets'); dire('Preset gardé.', 2000); } };
   i.onkeydown = e => { if (e.key === 'Enter') garder(); }; bouton(corps, 'Garder', 'or', garder); i.focus();
+}
+
+/* ---------- instruments ---------- */
+const idJeu = (p, prise) => `jeu-${prise}-${p.instrument}-${p.cale || 0}`;
+async function assurerJeu(p) { // refabrique le son des prises : seules les notes sont gardées
+  if (!p.prises) return;
+  for (const m of p.morceaux) {
+    m.son = idJeu(p, m.prise);
+    if (!sons.has(m.son)) { const tampon = enTampon(await rendrePrise(p.prises[m.prise], p.instrument, p.cale), 44100); sons.set(m.son, { tampon, pics: moteur.calculerPics(tampon) }); }
+  }
+}
+let tourJeu = 0;
+async function changerJeu(p, neuf) {
+  const moi = ++tourJeu; Object.assign(p, neuf); if (neuf.instrument) p.nom = neuf.instrument;
+  await assurerJeu(p); if (moi !== tourJeu || !projet.pistes.includes(p)) return;
+  moteur.remplacer(p, sons); valider(); afficher();
+}
+const CALES = [['Libre', 0], ['Souple', 8], ['Précis', 16]];
+function choixSon(corps, actuel, choisir) {
+  let famille = instrumentDe(actuel()).famille; const d = document.createElement('div'); d.className = 'sons-jeu';
+  puces(corps, FAMILLES, famille, f => { famille = f; remplir(); }); corps.append(d);
+  const remplir = () => { d.textContent = ''; puces(d, Object.keys(SONS_JEU).filter(n => SONS_JEU[n].famille === famille), actuel(), choisir); }; remplir();
+}
+function reglageSon(p, corps) {
+  choixSon(corps, () => p.instrument, n => changerJeu(p, { instrument: n }).then(() => { $('panneau-titre').textContent = p.nom; }));
+  if (Object.values(p.prises).some(r => r.tempo)) { texte(corps, '<b>Calage sur le rythme</b>'); puces(corps, CALES.map(c => c[0]), CALES.find(c => c[1] === (p.cale || 0))[0], n => changerJeu(p, { cale: CALES.find(c => c[0] === n)[1] })); }
+  bouton(corps, 'Rejouer avec ce son', 'or', () => panneauJouer(p));
+}
+const jouerPrefs = { instrument: 'Piano', mode: 'facile', octave: 0, cale: 16 };
+let jeu = null, joueur = null; // jeu : prise en cours ; joueur : l'écran ouvert
+function sonner(nom, m, volume) { // une note tenue ; renvoie de quoi la relâcher
+  const c = moteur.contexte(), s = c.createBufferSource(), g = c.createGain(), { fin } = instrumentDe(nom); s.buffer = enTampon(note(nom, m), 44100); g.gain.value = volume; s.connect(g).connect(moteur.sortieDirecte()); s.start();
+  return (vite = false) => { const k = vite ? .02 : fin / 4; g.gain.setTargetAtTime(0, c.currentTime, k); try { s.stop(c.currentTime + k * 9); } catch {} };
+}
+function panneauJouer(piste) {
+  if (occupe) return;
+  if (jeu) return;
+  if (!piste && projet.pistes.length >= PISTES_MAX && !projet.pistes.some(p => p.prises)) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  const corps = ouvrirPanneau('Instruments'), r = jouerPrefs; if (piste) { r.instrument = piste.instrument; r.cale = piste.cale || 0; }
+  moteur.reveiller().catch(() => {}); $('ecouter').hidden = !duree(); $('fermer').textContent = 'Fermer';
+  const volume = () => piste?.volume ?? .7, tenues = new Map();
+  const haut = document.createElement('div'); corps.append(haut);
+  choixSon(haut, () => r.instrument, n => { r.instrument = n; dessiner(); });
+  const modes = document.createElement('div'); modes.className = 'onglets'; haut.append(modes);
+  for (const [m, nom] of [['facile', 'Facile'], ['accords', 'Accords'], ['clavier', 'Clavier']]) { const b = document.createElement('button'); b.textContent = nom; b.dataset.mode = m; b.onclick = () => { r.mode = m; etat.textContent = ''; dessiner(); }; modes.append(b); }
+  const barre = document.createElement('div'); barre.className = 'octaves'; barre.innerHTML = '<button aria-label="Plus grave">−</button><button class="gamme"></button><button aria-label="Plus aigu">+</button>'; corps.append(barre);
+  const [moins, gamme, plus] = barre.children; moins.onclick = () => { r.octave = Math.max(-2, r.octave - 1); dessiner(); }; plus.onclick = () => { r.octave = Math.min(2, r.octave + 1); dessiner(); };
+  gamme.onclick = () => { if (!jeu) panneauCle({ apres: () => panneauJouer(piste) }); };
+  const rec = bouton(corps, 'Enregistrer', 'rouge', () => (jeu ? finirJeu() : commencerJeu()));
+  const touches = document.createElement('div'); corps.append(touches);
+  const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
+  const cle = () => (projet.cle && projet.cle.gamme !== 'toutes' ? projet.cle : { note: 9, gamme: 'mineur' });
+  const appuyer = (id, notes, b) => {
+    relacher(id); const i = instrumentDe(r.instrument); if (i.seul) { for (const k of [...tenues.keys()]) relacher(k, true); notes = notes.slice(0, 1); }
+    const t = jeu?.pret ? moteur.ou() : null, tot = jeu?.pret ? moteur.avantDepart() : 0;
+    const l = notes.map(m => ({ lacher: sonner(r.instrument, m, volume()), ecrite: t !== null && tot < .15 ? jeu.notes[jeu.notes.push([m, t, null]) - 1] : null })); // un peu en avance sur le premier temps : compté dessus
+    tenues.set(id, { l, b }); b?.classList.add('jouee');
+  };
+  const relacher = (id, vite) => { const x = tenues.get(id); if (!x) return; tenues.delete(id); x.b?.classList.remove('jouee'); for (const { lacher, ecrite } of x.l) { lacher(vite); if (ecrite) ecrite[2] = Math.max(.03, moteur.ou() - ecrite[1]); } };
+  const cases = [];
+  const brancher = (b, notes) => {
+    const i = cases.push([b, notes]) - 1; b.type = 'button'; b.classList.add('touche');
+    b.onpointerdown = ev => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch {} appuyer('d' + ev.pointerId, notes, b); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = ev => relacher('d' + ev.pointerId); b.oncontextmenu = ev => ev.preventDefault();
+    b.onkeydown = ev => { if ((ev.key === 'Enter' || ev.key === ' ') && !ev.repeat) { ev.preventDefault(); appuyer('k', notes, b); } }; b.onkeyup = b.onblur = () => relacher('k'); return i;
+  };
+  const dessiner = () => {
+    for (const k of [...tenues.keys()]) relacher(k); touches.textContent = ''; cases.length = 0;
+    for (const b of modes.children) b.setAttribute('aria-selected', b.dataset.mode === r.mode);
+    const i = instrumentDe(r.instrument), base = i.bas + 12 * r.octave, k = cle(); moins.disabled = r.octave <= -2; plus.disabled = r.octave >= 2;
+    gamme.textContent = r.mode === 'clavier' ? `Octave ${base / 12 - 1}` : nomCle(k); gamme.disabled = r.mode === 'clavier';
+    if (r.mode === 'clavier') {
+      touches.className = 'clavier'; const blancs = [0, 2, 4, 5, 7, 9, 11, 12], noirs = [1, 3, 6, 8, 10];
+      const faire = (d, classe) => { const b = document.createElement('button'); b.className = classe; b.setAttribute('aria-label', NOTES[d % 12]); b.textContent = classe === 'blanche' ? NOTES[d % 12] : ''; touches.append(b); return b; };
+      const m = new Map(); blancs.forEach(d => m.set(d, faire(d, 'blanche'))); noirs.forEach(d => { const b = faire(d, 'noire'); b.style.left = `calc(${blancs.filter(x => x < d).length / 8 * 100}% - 5.5%)`; m.set(d, b); });
+      [...m.keys()].sort((a, b) => a - b).forEach(d => brancher(m.get(d), [base + d]));
+    } else {
+      touches.className = 'pads'; const accords = r.mode === 'accords', l = accords ? accordsDe(k, base - (k.note > 6 ? 12 : 0)) : notesDe(k, base - (k.note > 6 ? 12 : 0), 12).map(n => ({ notes: [n] }));
+      l.forEach((a, j) => { const b = document.createElement('button'); b.innerHTML = `<b>${NOTES[a.notes[0] % 12]}</b>${accords ? `<small>${a.genre}</small>` : ''}`; if (j % 7 === 0) b.classList.add('tonique'); touches.append(b); brancher(b, a.notes); });
+    }
+    const aFaire = [...new Set(cases.flatMap(c => c[1]))], nom = r.instrument; (function suite() { if (!touches.isConnected || r.instrument !== nom) return; const m = aFaire.shift(); if (m === undefined) return; note(nom, m); setTimeout(suite, 4); })(); // prépare les notes pour qu'elles partent aussitôt
+  };
+  const TOUCHES_PC = ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'KeyW', 'KeyE'], TOUCHES_PIANO = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK'];
+  const clavier = ev => { if (ev.ctrlKey || ev.metaKey || ev.altKey || !touches.isConnected) return; const c = cases[(r.mode === 'clavier' ? TOUCHES_PIANO : TOUCHES_PC).indexOf(ev.code)]; if (!c) return; ev.preventDefault(); if (ev.type === 'keyup') relacher(ev.code); else if (!ev.repeat) appuyer(ev.code, c[1], c[0]); };
+  addEventListener('keydown', clavier); addEventListener('keyup', clavier);
+  const quitter = () => { removeEventListener('keydown', clavier); removeEventListener('keyup', clavier); joueur = null; for (const k of [...tenues.keys()]) relacher(k); };
+  joueur?.quitter(); joueur = { quitter, relacher: () => { for (const k of [...tenues.keys()]) relacher(k); }, enPrise: oui => { haut.hidden = oui; gamme.disabled = oui || r.mode === 'clavier'; rec.textContent = oui ? 'Arrêter' : 'Enregistrer'; $('ecouter').hidden = oui || !duree(); }, dire: t => { etat.textContent = t; }, piste, rouvrir: p => panneauJouer(p) };
+  dessiner();
+  if (!projet.cle && prod()) { etat.textContent = 'Je cherche la tonalité de ta prod…'; const pr = projet; souffler().then(assurerCle).then(m => { if (pr !== projet) return; valider(); if (touches.isConnected) { etat.textContent = m; if (!tenues.size) dessiner(); } }); }
+  else if (r.mode !== 'clavier' && !duree()) etat.textContent = 'Toutes ces touches vont bien ensemble. Joue au hasard, ça sonnera juste.';
+}
+$('panneau').addEventListener('close', () => { if (jeu) finirJeu(); joueur?.quitter(); });
+async function commencerJeu() {
+  if (jeu || occupe) return; const moi = jeu = { notes: [], pret: false }, j = joueur, pr = projet; j.enPrise(true);
+  try {
+    if (!projet.tempo) { let t = null; if (prod()) { j.dire('J\'écoute le rythme de ta prod…'); await souffler(); t = analyserProd(); } projet.tempo = t?.bpm || TEMPO; projet.premier = t?.premier || 0; moi.regle = true; }
+    const temps = 60 / projet.tempo, seul = !duree(), depuis = duree() && moteur.ou() >= duree() - .05 ? 0 : moteur.ou();
+    if (seul && !metro) { metro = moi.metro = true; } reglerMetro();
+    if (jeu !== moi) return;
+    moi.depuis = depuis; moi.temps = temps; const depart = await moteur.jouer(projet.pistes, sons, depuis, 4 * temps + .15);
+    if (jeu !== moi || pr !== projet) return moteur.arreter();
+    moi.pret = true; garderEcran(true); for (let i = 4; i; i--) moteur.clic(depart - i * temps, i === 4);
+    const suivre = () => { if (jeu !== moi) return; const a = moteur.avantDepart(); j.dire(a > 0 ? `Prépare-toi… ${Math.min(4, Math.ceil(a / temps))}` : `Joue ! ${horloge(moteur.ou())}`); if (moteur.ou() - depuis > moteur.DUREE_MAX) return finirJeu(); setTimeout(suivre, 100); }; suivre();
+  } catch (e) { console.warn(e); if (jeu === moi) { jeu = null; j.enPrise(false); j.dire(''); } if (moi.metro) metro = false; reglerMetro(); dire('Le son est bloqué. Réessaie.'); }
+}
+async function finirJeu() {
+  const x = jeu; if (!x) return;
+  joueur?.relacher(); const bout = moteur.ou(); moteur.arreter(); jeu = null; garderEcran(false); if (x.metro) metro = false; reglerMetro();
+  const j = joueur; j?.enPrise(false); j?.dire(''); etatLecture();
+  moteur.allerA(Math.min(duree(), x.depuis || 0));
+  if (!x.notes.length) { if (x.pret) j ? j.dire('Aucune note jouée : rien n\'a été gardé.') : dire('Aucune note jouée : rien n\'a été gardé.'); if (x.regle) { valider(); afficher(); } return; }
+  const g = 240 / projet.tempo / 16, premier = projet.premier || 0, t0 = Math.min(...x.notes.map(n => n[1])), arr = v => Math.round(v * 1000) / 1000;
+  const a = Math.max(0, premier + Math.floor((t0 - premier) / g + 1e-6) * g), notes = x.notes.map(([m, t, d]) => [m, arr(Math.max(0, t - a)), arr(d ?? Math.max(.03, bout - t))]), fin = Math.max(...notes.map(n => n[1] + n[2])) + 1.2;
+  const id = nouvelId(), prise = { a, tempo: projet.tempo, premier, duree: arr(fin), notes }, r = jouerPrefs, libre = p => p.prises && p.instrument === r.instrument && !p.morceaux.some(m => m.debut < a + fin - 1.2 && m.debut + m.duree > a + 1.2);
+  let p = j?.piste && libre(j.piste) && projet.pistes.includes(j.piste) ? j.piste : projet.pistes.find(libre);
+  if (!p) {
+    if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum : ta prise n'a pas pu être gardée.`, 6000);
+    p = { id: nouvelId(), genre: 'instrument', nom: r.instrument, instrument: r.instrument, cale: r.cale, volume: j?.piste?.volume ?? .7, muet: false, prises: {}, morceaux: [] }; if (j?.piste?.effets) p.effets = { ...j.piste.effets }; projet.pistes.push(p);
+  }
+  p.prises[id] = prise; p.morceaux.push({ id: nouvelId(), son: '', prise: id, debut: a, decalage: 0, duree: prise.duree }); p.morceaux.sort((m, n) => m.debut - n.debut);
+  occupe = true; try { await assurerJeu(p); } finally { occupe = false; }
+  accueil = false; valider(); afficher();
+  if ($('panneau').open && j && joueur === j) { reglages(p, 'son'); lire(); }
+  dire('Prise gardée.', 2000);
 }
 
 /* ---------- bruitages ---------- */
@@ -1541,8 +1705,8 @@ for (const [nom, icone, lecons] of GUIDES) {
   const b = document.createElement('button'); b.className = 'tuile guide'; b.innerHTML = `<svg><use href="#${icone}"/></svg><b>${nom}</b><small>${lecons.length} pages</small>`;
   b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); lireLecons(lecons); } }; $('guides').lastElementChild.append(b);
 }
-$('tempo').onclick = () => panneauTempo();
-$('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
+$('tempo').onclick = () => panneauTempo(); $('convertir').onclick = panneauConvertir;
+$('jouer').onclick = $('mon-instrument').onclick = () => panneauJouer(); $('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
   i.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
