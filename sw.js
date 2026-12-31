@@ -1,7 +1,7 @@
 // Garde l'application sur l'appareil pour qu'elle s'ouvre sans Internet.
 // VERSION et FICHIERS sont remplis par : node outils/version.mjs
-const VERSION = '6c8c34f405';
-const FICHIERS = ["./","index.html","manifest.webmanifest","css/style.css","js/app.js","js/archive.js","js/autotune.js","js/autotune.worker.js","js/batterie.js","js/cadran.js","js/capture.worklet.js","js/communaute.js","js/direct.worklet.js","js/effets.js","js/export.js","js/export.worker.js","js/installation.js","js/lame.js","js/micro.js","js/montage.js","js/moteur.js","js/preferences.js","js/serveur-config.js","js/serveur.js","js/stockage.js","js/tempo.js","js/timeline.js","js/tonalite.js","js/voix.js","fonts/chakra-petch-latin-500-normal.woff2","fonts/chakra-petch-latin-600-normal.woff2","fonts/hanken-grotesk-latin-wght-normal.woff2","icons/icone-180.png","icons/icone-192.png","icons/icone-512.png","icons/icone-masque-512.png","icons/logo.svg"];
+const VERSION = 'bd947886e4';
+const FICHIERS = ["./","index.html","manifest.webmanifest","css/style.css","js/app.js","js/archive.js","js/autotune.js","js/autotune.worker.js","js/batterie.js","js/bruitages.js","js/cadran.js","js/capture.worklet.js","js/communaute.js","js/direct.worklet.js","js/effets.js","js/export.js","js/export.worker.js","js/installation.js","js/lame.js","js/maitre.js","js/micro.js","js/mixage.js","js/montage.js","js/moteur.js","js/preferences.js","js/presets-niveaux.js","js/presets.js","js/serveur-config.js","js/serveur.js","js/stockage.js","js/tempo.js","js/timeline.js","js/tonalite.js","js/voix.js","fonts/chakra-petch-latin-500-normal.woff2","fonts/chakra-petch-latin-600-normal.woff2","fonts/hanken-grotesk-latin-wght-normal.woff2","icons/icone-180.png","icons/icone-192.png","icons/icone-512.png","icons/icone-masque-512.png","icons/logo.svg"];
 const CACHE = 'radlabo-' + VERSION;
 
 self.addEventListener('install', e => e.waitUntil(

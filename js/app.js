@@ -2,7 +2,11 @@
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
-import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
+import { STYLES, NOMS_LIEUX, effetsDe, pareils, regles, queue } from './effets.js';
+import { RAYONS } from './presets.js';
+import { MASTERS, PLAT } from './maitre.js';
+import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
+import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
@@ -60,7 +64,7 @@ const horloge = s => { const t = s + .01; return Math.floor(t / 60) + ':' + Stri
 
 /* ---------- annuler / rétablir ---------- */
 const HISTOIRE_MAX = 60;
-const photo = () => JSON.stringify({ pistes: projet.pistes, tempo: projet.tempo, premier: projet.premier, cle: projet.cle });
+const photo = () => JSON.stringify({ pistes: projet.pistes, tempo: projet.tempo, premier: projet.premier, cle: projet.cle, maitre: projet.maitre });
 let passe = [], futur = [], present = photo();
 // À appeler après chaque changement des pistes : retient l'état d'avant et sauvegarde.
 function valider() {
@@ -83,7 +87,7 @@ async function remonter(de, vers) {
   const jouait = moteur.joue(), t = moteur.ou();
   moteur.arreter();
   vers.push(present); present = de.pop();
-  Object.assign(projet, { tempo: undefined, premier: undefined, cle: undefined }, JSON.parse(present)); reglerMetro();
+  Object.assign(projet, { tempo: undefined, premier: undefined, cle: undefined, maitre: undefined }, JSON.parse(present)); reglerMetro();
   occupe = true;
   try { for (const p of projet.pistes) if (p.motif) for (const m of p.morceaux) if (!sons.has(m.son)) sons.set(m.son, await faireBeat(p.motif, projet.tempo)); await accorderTout(projet); } finally { occupe = false; }
   moteur.allerA(Math.min(t, duree()));
@@ -146,7 +150,7 @@ async function importer(fichier) {
 /* ---------- projets ---------- */
 // Nom automatique : celui de la prod, sinon le début du texte, sinon la date.
 async function nommer(pr) {
-  const prod = pr.pistes.find(p => p.genre === 'prod')?.nom.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+  const prod = pr.pistes.find(p => p.genre === 'prod' && !p.bruit)?.nom.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
   const mots = pr.pistes.length ? '' : pr.texte.trim().split('\n')[0].trim();
   let base = prod || mots || 'Son du ' + new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   if (base.length > 40) base = base.slice(0, 39).trim() + '…';
@@ -158,6 +162,7 @@ async function nommer(pr) {
 function montrerNom() { $('exporter').hidden = accueil || !duree(); $('nom-projet').hidden = accueil || !projet.nom; $('nom-projet').textContent = projet.nom; }
 
 function changerDeProjet(pr) {
+  avantMix = null; ecouteAvant = false;
   projet = pr; present = photo(); metro = false; reglerMetro(); passe = []; futur = [];
   vueTexte = false; $('mots').value = pr.texte || '';
   moteur.allerA(0); timeline.remettreAZero();
@@ -400,7 +405,7 @@ async function lire() {
   if (occupe) return;
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
   const t = moteur.ou();
-  try { await moteur.jouer(projet.pistes, sons, t >= duree() - .02 ? 0 : t); }
+  try { const e = ecouteAvant && avantMix || projet; await moteur.jouer(e.pistes, sons, t >= duree() - .02 ? 0 : t, .06, e.maitre || null); }
   catch { dire('Le son est bloqué. Appuie encore sur lecture.'); }
   etatLecture();
 }
@@ -691,6 +696,7 @@ function afficher() {
   $('tempo').classList.toggle('actif', metro);
   const uneVoix = projet.pistes.some(p => p.genre === 'voix'); // le calage reste dans les réglages de la voix
   $('accorder').hidden = !uneVoix; $('calage').hidden = uneVoix;
+  $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
   $('v-projets').hidden = !vide || vue !== 'projets'; $('v-profil').hidden = !vide || vue !== 'profil'; $('v-communaute').hidden = !vide || vue !== 'communaute'; if (!vide) communaute?.arreter(); $('menu').hidden = !vide;
@@ -822,7 +828,7 @@ function publierProjet() {
     if (occupe) return null;
     occupe = true; garderEcran(true); dire('Je prépare l\'extrait…', 0); const arret = {}, stop = () => { arret.oui = true; arret.couper?.(); };
     $('panneau').addEventListener('close', stop, { once: true });
-    try { const f = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format: 'mp3', arret, avance() {}, debut, max: 60, debit: 128 }); if (!f) dire('Publication annulée.', 2000); return f; }
+    try { const f = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format: 'mp3', maitre: projet.maitre, arret, avance() {}, debut, max: 60, debit: 128 }); if (!f) dire('Publication annulée.', 2000); return f; }
     catch (e) { if (e.message !== 'silence') throw e; dire('Ce passage est silencieux. Choisis un autre début.', 4500); return null; }
     finally { occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop); }
   } });
@@ -838,7 +844,7 @@ async function lancerExport(format) {
   $('panneau').addEventListener('close', stop, { once: true });
   garderEcran(true);
   let fichier = null, erreur;
-  try { fichier = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format, arret, avance: v => { corps.querySelector('progress').value = v; } }); }
+  try { fichier = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format, maitre: projet.maitre, arret, avance: v => { corps.querySelector('progress').value = v; } }); }
   catch (e) { erreur = e; }
   occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop);
   if (arret.oui) return dire('Export annulé.', 2000);
@@ -867,7 +873,7 @@ function fichierPret(fichier) {
 
 /* ---------- tempo et métronome ---------- */
 const TEMPO = 90; // tant que rien n'est choisi
-const prod = () => projet.pistes.find(p => p.genre === 'prod' && sons.has(p.morceaux[0].son));
+const prod = () => projet.pistes.find(p => p.genre === 'prod' && !p.bruit && sons.has(p.morceaux[0].son));
 function reglerMetro() { moteur.reglerMetronome(metro ? { tempo: projet.tempo || TEMPO, premier: projet.premier || 0 } : null); }
 
 async function faireBeat(motif, tempo) {
@@ -1086,6 +1092,7 @@ let compare = false;
 function finComparer() {
   arreterEssai(); delete $('panneau').dataset.direct;
   moteur.jouerApart(null);
+  if (ecouteAvant) { ecouteAvant = false; if (moteur.joue()) { moteur.arreter(); lire(); } }
   if (!compare) return;
   compare = false; comparerVoix(false);
 }
@@ -1333,24 +1340,160 @@ function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
   return { d, placer: v => { r.value = v; montrer(); } };
 }
 
+/* ---------- effets et presets ---------- */
+const PRESETS_CLE = 'radlabo-presets', SIMPLE = 'Simple', MIENS = 'Les miens';
+const lireMiens = () => { try { const l = JSON.parse(localStorage.getItem(PRESETS_CLE)); return Array.isArray(l) ? l.filter(x => x && typeof x.nom === 'string' && x.effets && typeof x.effets === 'object') : []; } catch { return []; } };
+const ecrireMiens = l => { try { localStorage.setItem(PRESETS_CLE, JSON.stringify(l)); return true; } catch { dire('Sauvegarde impossible.'); return false; } };
+let dernierRayon = SIMPLE;
+function rayonsDe(p) { // [nom, { preset: réglages }]
+  const miens = lireMiens(), l = [[SIMPLE, STYLES[voixOuProd(p)]]];
+  if (miens.length) l.push([MIENS, Object.fromEntries(miens.map(x => [x.nom, { ...x.effets, accord: x.accord }]))]);
+  for (const [nom, r] of Object.entries(RAYONS)) if (!r.voix || p.genre === 'voix') l.push([nom, r.presets]);
+  return l;
+}
+function puces(corps, noms, actif, choisir) { // rangée de choix qui défile au doigt
+  const d = document.createElement('div'); d.className = 'puces';
+  for (const n of noms) { const b = document.createElement('button'); b.textContent = n; b.setAttribute('aria-pressed', n === actif); b.onclick = () => { for (const x of d.children) x.setAttribute('aria-pressed', x === b); choisir(n); }; d.append(b); }
+  corps.append(d);
+  requestAnimationFrame(() => { const b = d.querySelector('[aria-pressed=true]'); if (b) d.scrollLeft = b.offsetLeft - d.offsetLeft - 40; });
+  return d;
+}
+const pc = v => v + ' %', dB = v => (v > 0 ? '+' : '') + v, ms = v => v + ' ms', demiTons = v => (v ? dB(v) + (Math.abs(v) > 1 ? ' demi-tons' : ' demi-ton') : 'Normale');
+const REGLAGES = [
+  ['Ambiance', [['reverb', 'Réverb', 0, 100, pc], ['lieu'], ['echo', 'Écho', 0, 100, pc], ['vitesse', 'Espacement de l\'écho', 60, 1000, ms, 'echo'], ['retour', 'Répétitions', 0, 90, pc, 'echo'], ['pingpong']]],
+  ['Égaliseur', [['graves', 'Graves', -12, 12, dB], ['chaleur', 'Bas-médiums', -12, 12, dB], ['mediums', 'Médiums', -12, 12, dB], ['presence', 'Présence', -12, 12, dB], ['aigus', 'Aigus', -12, 12, dB], ['coupeBas', 'Enlever les graves', 0, 1000, v => (v > 20 ? v + ' Hz' : 'Non')], ['coupeHaut', 'Étouffer', 0, 100, pc], ['siffle', 'Adoucir les « s »', 0, 100, pc]]],
+  ['Puissance', [['compression', 'Compression', 0, 100, pc], ['saturation', 'Saturation', 0, 100, pc], ['bits', 'Son pixelisé', 0, 100, pc], ['niveau', 'Niveau de sortie', -12, 12, v => dB(v) + ' dB']]],
+  ['Largeur et mouvement', [['cote', 'Gauche / droite', -100, 100, v => (v ? Math.abs(v) + (v < 0 ? ' gauche' : ' droite') : 'Centre')], ['double', 'Voix doublée', 0, 100, pc], ['chorus', 'Chorus', 0, 100, pc], ['flanger', 'Flanger', 0, 100, pc], ['phaser', 'Phaser', 0, 100, pc], ['balai', 'Wah', 0, 100, pc], ['tremolo', 'Tremblement', 0, 100, pc], ['balance', 'Va-et-vient', 0, 100, pc], ['mouvement', 'Vitesse du mouvement', 1, 100, pc], ['hache', 'Haché', 0, 100, pc], ['coupes', 'Vitesse du haché', 50, 600, ms, 'hache']]],
+  ['Hauteur et robots', [['hauteur', 'Hauteur', -12, 12, demiTons], ['octaveBas', 'Voix grave ajoutée', 0, 100, pc], ['octaveHaut', 'Voix aiguë ajoutée', 0, 100, pc], ['quinte', 'Harmonie ajoutée', 0, 100, pc], ['robot', 'Robot', 0, 100, pc], ['metal', 'Métal', 0, 100, pc], ['note', 'Note du robot', 40, 400, v => v + ' Hz']]],
+];
+let groupesOuverts = new Set(['Ambiance']);
 function reglageEffets(p, corps) {
-  const grille = document.createElement('div'); grille.className = 'styles';
-  corps.append(grille);
-  const pc = v => v + ' %', db = v => (v > 0 ? '+' : '') + v, curseurs = {};
+  const rayons = rayonsDe(p), trouver = e => rayons.flatMap(([r, l]) => Object.entries(l).map(([n, s]) => [r, n, s])).filter(([, , s]) => pareils(regles(s, projet.tempo), e));
+  const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
+  const curseurs = {}, suivis = [];
+  puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; remplir(); });
+  const grille = document.createElement('div'); grille.className = 'styles'; corps.append(grille);
+  const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
+  const garder = bouton(corps, 'Garder ce réglage', '', () => nommerPreset(p)), retirer = bouton(corps, 'Supprimer ce preset', 'danger', () => {
+    const e = effetsDe(p); if (retirer.dataset.sur) { ecrireMiens(lireMiens().filter(x => !pareils(regles(x.effets), e))); dernierRayon = SIMPLE; reglages(p, 'effets'); } else { retirer.dataset.sur = 1; retirer.textContent = 'Confirmer la suppression'; } });
   const montrer = () => {
-    const e = effetsDe(p), style = styleDe(p);
-    for (const b of grille.children) b.setAttribute('aria-pressed', b.textContent === style);
+    const e = effetsDe(p), l = Object.entries(rayons.find(r => r[0] === rayon)[1]), qui = trouver(e);
+    [...grille.children].forEach((b, i) => b.setAttribute('aria-pressed', pareils(regles(l[i][1], projet.tempo), e)));
     for (const [cle, c] of Object.entries(curseurs)) c.placer(e[cle]);
-    curseurs.vitesse.d.hidden = !e.echo;
+    suivis.forEach(f => f(e));
+    garder.hidden = qui.length > 0; retirer.hidden = !(rayon === MIENS && qui.some(x => x[0] === MIENS));
   };
-  for (const [nom, s] of Object.entries(STYLES[voixOuProd(p)])) {
-    const b = document.createElement('button'); b.textContent = nom;
-    b.onclick = () => { p.effets = { ...NEUTRE, ...s }; moteur.regler(p); montrer(); valider(); };
+  let tour = 0;
+  const mettre = async s => {
+    const moi = ++tour; p.effets = regles(s, projet.tempo); moteur.regler(p); etat.textContent = ''; montrer();
+    if (p.genre !== 'voix' || !s.accord || s.accord === p.accord) return valider();
+    p.accord = s.accord; etat.textContent = 'Je règle l\'autotune…';
+    const pr = projet; await assurerCle(); if (pr !== projet) return;
+    if (await rafraichirAccord() && moi === tour) etat.textContent = `Autotune ${NOMS_NIVEAUX.find(x => x[0] === s.accord)[1].toLowerCase()} activé, en ${nomCle(projet.cle)}.`;
+  };
+  const remplir = () => { grille.textContent = ''; for (const [nom, s] of Object.entries(rayons.find(r => r[0] === rayon)[1])) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => mettre(s); grille.append(b); } montrer(); };
+  for (const [titre, liste] of REGLAGES) {
+    const g = document.createElement('details'); g.className = 'groupe'; g.open = groupesOuverts.has(titre); g.innerHTML = `<summary>${titre}<i></i></summary>`; g.ontoggle = () => groupesOuverts[g.open ? 'add' : 'delete'](titre); corps.append(g);
+    const change = (cle, v) => { p.effets = { ...effetsDe(p), [cle]: v }; moteur.regler(p); };
+    for (const [cle, nom, min, max, dit, si] of liste) {
+      if (cle === 'lieu') { const l = Object.entries(NOMS_LIEUX), d = puces(g, l.map(x => x[1]), NOMS_LIEUX[effetsDe(p).lieu], n => { change('lieu', l.find(x => x[1] === n)[0]); montrer(); valider(); }); suivis.push(e => { d.hidden = !e.reverb; [...d.children].forEach((b, i) => b.setAttribute('aria-pressed', l[i][0] === e.lieu)); }); continue; }
+      if (cle === 'pingpong') { const d = puces(g, ['Au centre', 'Gauche-droite'], '', n => { change('pingpong', n === 'Au centre' ? 0 : 1); montrer(); valider(); }); suivis.push(e => { d.hidden = !e.echo; [...d.children].forEach((b, i) => b.setAttribute('aria-pressed', i === e.pingpong)); }); continue; }
+      const c = curseurs[cle] = curseur(g, nom, 'fx-' + cle, min, max, effetsDe(p)[cle], dit, v => change(cle, v), () => { montrer(); valider(); });
+      if (si) suivis.push(e => { c.d.hidden = !e[si]; });
+    }
+    suivis.push(e => { g.querySelector('summary i').textContent = liste.some(([c]) => !['lieu', 'vitesse', 'retour', 'pingpong', 'mouvement', 'coupes', 'note'].includes(c) && e[c]) ? 'actif' : ''; });
+  }
+  if (p.genre === 'voix') { const n = texte(corps, 'Les presets portant un nom d\'artiste sont mes réglages, inspirés de leur style. Radlabo n\'a aucun lien avec eux.'); n.className = 'aide'; suivis.push(() => { n.hidden = !['Rap US', 'Rap FR', 'Chant'].includes(rayon); }); }
+  remplir();
+}
+function nommerPreset(p) {
+  const corps = ouvrirPanneau('Mon preset'), i = document.createElement('input'); $('fermer').textContent = 'Annuler';
+  i.type = 'text'; i.maxLength = 24; i.placeholder = 'Ex. : Ma voix refrain'; i.setAttribute('aria-label', 'Nom du preset'); i.enterKeyHint = 'done'; corps.append(i);
+  const garder = () => { const nom = i.value.trim(); if (!nom) return i.focus(); if (ecrireMiens([...lireMiens().filter(x => x.nom !== nom), { nom, effets: effetsDe(p), accord: p.accord }])) { dernierRayon = MIENS; reglages(p, 'effets'); dire('Preset gardé.', 2000); } };
+  i.onkeydown = e => { if (e.key === 'Enter') garder(); }; bouton(corps, 'Garder', 'or', garder); i.focus();
+}
+
+/* ---------- bruitages ---------- */
+let rayonBruit = 'Montées';
+function panneauBruits() {
+  if (occupe) return;
+  const corps = ouvrirPanneau('Bruitages'); moteur.reveiller().catch(() => {});
+  $('ecouter').hidden = !duree();
+  texte(corps, `Touche pour écouter. <b>+</b> le pose à ${horloge(moteur.ou())}, là où est la tête de lecture.`);
+  puces(corps, Object.keys(BRUITS), rayonBruit, n => { rayonBruit = n; remplir(); });
+  const liste = document.createElement('div'); corps.append(liste);
+  const remplir = () => {
+    liste.textContent = '';
+    for (const nom of Object.keys(BRUITS[rayonBruit])) {
+      const rayon = rayonBruit, d = document.createElement('div'); d.className = 'projet bruit'; d.innerHTML = '<button class="ouvrir"><svg><use href="#i-play"/></svg><b></b></button><button class="plus"><svg><use href="#i-plus"/></svg></button>';
+      d.querySelector('b').textContent = nom; d.querySelector('.ouvrir').setAttribute('aria-label', 'Écouter ' + nom); d.querySelector('.plus').setAttribute('aria-label', 'Ajouter ' + nom);
+      d.querySelector('.ouvrir').onclick = () => { if (moteur.joue()) pause(); moteur.reveiller().then(() => moteur.jouerApart(enTampon(fabriquerBruit(rayon, nom), 44100))).catch(() => {}); };
+      d.querySelector('.plus').onclick = () => poserBruit(rayon, nom);
+      liste.append(d);
+    }
+  };
+  remplir();
+}
+async function poserBruit(rayon, nom) {
+  if (occupe) return;
+  const debut = moteur.ou(), d = fabriquerBruit(rayon, nom), long = d.length / 44100, libre = p => p.bruit && !p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
+  let p = projet.pistes.find(libre);
+  if (!p && projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  occupe = true;
+  try {
+    const idSon = nouvelId(), tampon = enTampon(d, 44100); let garde = true;
+    try { await stockage.ecrire('sons', { id: idSon, type: 'audio/wav', octets: enWav(d) }); } catch { garde = false; }
+    sons.set(idSon, { tampon, pics: moteur.calculerPics(tampon) });
+    if (!p) projet.pistes.push(p = { id: nouvelId(), genre: 'prod', bruit: true, nom: 'FX', volume: .6, muet: false, morceaux: [] });
+    p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage: 0, duree: long }); p.morceaux.sort((a, b) => a.debut - b.debut);
+    occupe = false; apresMontage(); dire(garde ? `${nom} posé à ${horloge(debut)}.` : 'Ajouté, mais pas sauvegardé : ton appareil manque de place.', garde ? 2500 : 6000);
+  } finally { occupe = false; }
+}
+
+/* ---------- mixage ---------- */
+let avantMix = null, ecouteAvant = false; // l'état d'avant le mixage, pour comparer à volume égal
+function panneauMixage(fait) {
+  if (occupe) return;
+  if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
+  const corps = ouvrirPanneau('Mixage'), m = projet.maitre; $('ecouter').hidden = false;
+  if (fait) { const l = document.createElement('ul'); l.className = 'fait'; for (const f of fait) { const x = document.createElement('li'); x.textContent = f; l.append(x); } corps.append(l); }
+  else if (!m) texte(corps, 'J\'écoute chaque piste, puis je règle les volumes, je nettoie la voix, je lui fais de la place dans la prod et je termine le son. Tes effets déjà choisis sont gardés.');
+  if (avantMix && m) {
+    const ab = document.createElement('div'); ab.className = 'onglets'; ab.innerHTML = '<button>Avant</button><button>Après</button>'; corps.append(ab);
+    const montrer = () => [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', ecouteAvant === (i === 0)));
+    [...ab.children].forEach((b, i) => { b.onclick = () => { ecouteAvant = i === 0; montrer(); if (moteur.joue()) moteur.arreter(); lire(); }; }); montrer();
+    texte(corps, 'Comparé au même volume, pour que ton oreille juge le son et pas la puissance.').className = 'aide';
+  }
+  bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
+    const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), style: m?.style || 'Équilibré', avance, arret });
+    if (!r) return null;
+    const L = await mesurer(ancien.pistes, sons, duree(), ancien.maitre || null), g = MASTERS[r.maitre.style].cible - L;
+    if (arret.oui) return null;
+    return () => { avantMix = { pistes: ancien.pistes, maitre: { ...PLAT, ...ancien.maitre, gain: (ancien.maitre?.gain || 0) + (Number.isFinite(g) ? Math.min(18, Math.max(-18, g)) : 0) } }; projet.pistes = r.pistes; projet.maitre = r.maitre; return r.fait; };
+  }));
+  const t = document.createElement('h3'); t.textContent = 'Finition'; corps.append(t);
+  const grille = document.createElement('div'); grille.className = 'styles'; corps.append(grille);
+  for (const nom of ['Aucune', ...Object.keys(MASTERS)]) {
+    const b = document.createElement('button'); b.textContent = nom; b.setAttribute('aria-pressed', nom === (m?.style || 'Aucune'));
+    b.onclick = () => nom === (projet.maitre?.style || 'Aucune') ? 0 : nom === 'Aucune' ? appliquerMix(() => { delete projet.maitre; }) : travailler(corps, 'Je règle le son…', async (_, arret) => { const r = await reglerFinal(projet.pistes, sons, duree(), nom); return arret.oui ? null : () => { projet.maitre = r; }; });
     grille.append(b);
   }
-  for (const [cle, nom, min, max, dit] of [['reverb', 'Réverb', 0, 100, pc], ['echo', 'Écho', 0, 100, pc], ['vitesse', 'Espacement de l\'écho', 100, 800, v => v + ' ms'], ['graves', 'Graves', -12, 12, db], ['mediums', 'Médiums', -12, 12, db], ['aigus', 'Aigus', -12, 12, db]])
-    curseurs[cle] = curseur(corps, nom, 'fx-' + cle, min, max, effetsDe(p)[cle], dit, v => { p.effets = { ...effetsDe(p), [cle]: v }; moteur.regler(p); }, () => { montrer(); valider(); });
-  montrer();
+  texte(corps, m ? `Volume visé : ${String(MASTERS[m.style]?.cible).replace('-', '−')} LUFS. ${m.style === 'Fort' ? 'Très fort : les plateformes d\'écoute le baisseront.' : 'Un bon niveau pour partager ton morceau.'}` : 'La finition agit sur tout le morceau, à l\'écoute et à l\'export. Tu peux tout annuler avec la flèche.').className = 'aide';
+}
+function appliquerMix(changer) {
+  const j = moteur.joue(), t = moteur.ou(); moteur.arreter(); moteur.allerA(t); const fait = changer(); valider(); afficher(); panneauMixage(fait || undefined); if (j) lire();
+}
+async function travailler(corps, mot, faire) {
+  if (occupe) return;
+  const j = moteur.joue(); pause(); occupe = true; garderEcran(true);
+  corps.innerHTML = '<progress max="1" value="0.05"></progress>'; const etat = texte(corps, mot); etat.setAttribute('role', 'status'); $('ecouter').hidden = true; $('fermer').textContent = 'Annuler';
+  const arret = {}, stop = () => { arret.oui = true; }; $('panneau').addEventListener('close', stop, { once: true });
+  let fin = null, rate = false;
+  try { fin = await faire(v => { corps.querySelector('progress').value = v; }, arret); } catch (e) { console.warn(e); rate = true; }
+  occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop);
+  if (arret.oui) return dire('Annulé, rien n\'a changé.', 2000);
+  if (rate || !fin) { $('panneau').close(); return dire('Le mixage n\'a pas marché. Ferme les autres applications et réessaie.', 5000); }
+  appliquerMix(fin); if (j) lire();
 }
 const voixOuProd = p => (STYLES[p.genre] ? p.genre : 'prod');
 
@@ -1399,6 +1542,7 @@ for (const [nom, icone, lecons] of GUIDES) {
   b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); lireLecons(lecons); } }; $('guides').lastElementChild.append(b);
 }
 $('tempo').onclick = () => panneauTempo();
+$('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
   i.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };

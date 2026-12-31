@@ -8,8 +8,8 @@ const souffler = () => new Promise(ok => setTimeout(ok));
 export const nomFichier = (nom, format) => (nom.replace(/[\\/:*?"<>|\u0000-\u001f…]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Radlabo') + '.' + format;
 
 // avance(0 à 1) suit la progression ; arret.oui interrompt. Renvoie un File, ou null si interrompu.
-export async function exporter({ pistes, sons, duree, nom, format, avance, arret, debut = 0, max: long = Infinity, debit = 256 }) {
-  const mix = await mixer(pistes, sons, duree);
+export async function exporter({ pistes, sons, duree, nom, format, avance, arret, maitre = null, debut = 0, max: long = Infinity, debit = 256 }) {
+  const mix = await mixer(pistes, sons, duree, { maitre });
   if (arret.oui) return null;
   avance(format === 'mp3' ? .25 : .7);
   const de = Math.round(debut * mix.sampleRate), n = Math.min(mix.length - de, Math.round(long * mix.sampleRate)), bloc = 1 << 19;

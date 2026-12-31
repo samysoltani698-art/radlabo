@@ -1,0 +1,92 @@
+// « Mixer pour moi » : écoute chaque piste, puis règle volumes, égaliseur, dynamique et volume final.
+import { mixer } from './moteur.js';
+import { effetsDe, NEUTRE, pareils } from './effets.js';
+import { MASTERS } from './maitre.js';
+
+const souffler = () => new Promise(ok => setTimeout(ok));
+function filtrer(x, t, type, f, g, q) {
+  const A = 10 ** (g / 40), w = 2 * Math.PI * f / t, c = Math.cos(w), al = Math.sin(w) / 2 / q, y = new Float32Array(x.length), s = 2 * Math.sqrt(A) * al;
+  let b, a;
+  if (type === 'haut') { b = [(1 + c) / 2, -(1 + c), (1 + c) / 2]; a = [1 + al, -2 * c, 1 - al]; }
+  else if (type === 'bande') { b = [al, 0, -al]; a = [1 + al, -2 * c, 1 - al]; }
+  else { b = [A * (A + 1 + (A - 1) * c + s), -2 * A * (A - 1 + (A + 1) * c), A * (A + 1 + (A - 1) * c - s)]; a = [A + 1 - (A - 1) * c + s, 2 * (A - 1 - (A + 1) * c), A + 1 - (A - 1) * c - s]; }
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0; const [b0, b1, b2] = b.map(v => v / a[0]), a1 = a[1] / a[0], a2 = a[2] / a[0];
+  for (let i = 0; i < x.length; i++) { const v = x[i], z = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y[i] = z; }
+  return y;
+}
+// Volume perçu (LUFS), selon la norme BS.1770 : pondération de l'oreille, silences ignorés.
+export function sonie(canaux, taux) {
+  const pas = Math.round(taux * .1), n = Math.floor(canaux[0].length / pas), e = new Float64Array(n);
+  for (const x of canaux) { const y = filtrer(filtrer(x, taux, 'plateau', 1682, 4, .707), taux, 'haut', 38, 0, .5); for (let k = 0; k < n; k++) { let s = 0; for (let i = k * pas, f = i + pas; i < f; i++) s += y[i] * y[i]; e[k] += s / pas; } }
+  const blocs = []; for (let k = 0; k + 4 <= n; k++) blocs.push((e[k] + e[k + 1] + e[k + 2] + e[k + 3]) / 4);
+  const moyenne = l => l.reduce((a, b) => a + b, 0) / l.length, L = v => -.691 + 10 * Math.log10(v);
+  const forts = blocs.filter(v => v > 0 && L(v) > -70); if (!forts.length) return -Infinity;
+  const seuil = L(moyenne(forts)) - 10; return L(moyenne(forts.filter(v => L(v) > seuil)));
+}
+const bande = (x, t, f, q) => { const y = filtrer(x, t, 'bande', f, 0, q); let s = 0; for (const v of y) s += v * v; return 10 * Math.log10(s / y.length + 1e-12); };
+const canaux = b => [b.getChannelData(0), b.getChannelData(1)];
+const borner = (v, a, b) => Math.min(b, Math.max(a, v));
+const demi = v => Math.round(v * 2) / 2;
+
+// Les 25 secondes où il se passe le plus de choses : inutile d'écouter tout le morceau.
+function passage(pistes, sons, duree) {
+  const long = 25; if (duree <= long) return [0, duree];
+  let mieux = 0, ou = 0;
+  for (let t = 0; t <= duree - long; t += 2) {
+    let v = 0;
+    for (const p of pistes) { let s = 0; for (const m of p.morceaux) { const a = Math.max(t, m.debut), b = Math.min(t + long, m.debut + m.duree); s += Math.max(0, b - a); } v += Math.min(s, long) * (p.genre === 'voix' ? 2 : 1); }
+    if (v > mieux + .01) { mieux = v; ou = t; }
+  }
+  return [ou, long];
+}
+const present = (p, a, b) => p.morceaux.reduce((s, m) => s + Math.max(0, Math.min(b, m.debut + m.duree) - Math.max(a, m.debut)), 0);
+
+export async function mesurer(pistes, sons, duree, maitre) { const [depuis, long] = passage(pistes, sons, duree), b = await mixer(pistes, sons, long, { depuis, maitre, queue: false }); return sonie(canaux(b), b.sampleRate); }
+// Règle le gain final pour atteindre le volume visé par le style.
+export async function regler(pistes, sons, duree, style) {
+  const { cible, ...m } = MASTERS[style]; let gain = 0;
+  for (let k = 0; k < 3; k++) { const L = await mesurer(pistes, sons, duree, { ...m, gain }); if (!Number.isFinite(L)) break; const ecart = cible - L; gain = borner(gain + ecart * (k ? 1.3 : 1), -18, 18); if (Math.abs(ecart) < .4) break; await souffler(); }
+  return { style, ...m, gain: demi(gain) };
+}
+
+// Renvoie { pistes, maitre, fait } sans toucher au projet. fait : les phrases à montrer.
+export async function mixerPourMoi({ pistes, sons, duree, style = 'Équilibré', avance = () => {}, arret = {} }) {
+  const neuf = JSON.parse(JSON.stringify(pistes)), actives = neuf.filter(p => !p.muet), fait = [], mesures = new Map();
+  for (const [i, p] of actives.entries()) {
+    const [depuis, long] = passage([p], sons, duree), nue = { ...p, volume: 1, effets: { ...effetsDe(p), reverb: 0, echo: 0, cote: 0 } };
+    const b = await mixer([nue], sons, long, { depuis, maitre: null, queue: false, pur: true }), c = canaux(b), x = c[0];
+    mesures.set(p, { L: sonie(c, b.sampleRate), corps: bande(x, b.sampleRate, 300, 1), clarte: bande(x, b.sampleRate, 3000, .8), souffle: bande(x, b.sampleRate, 7500, 1) });
+    avance((i + 1) / (actives.length + 2)); await souffler(); if (arret.oui) return null;
+  }
+  const voix = actives.filter(p => p.genre === 'voix' && Number.isFinite(mesures.get(p).L)), fonds = actives.filter(p => p.genre !== 'voix' && Number.isFinite(mesures.get(p).L));
+  const longueur = p => p.morceaux.reduce((s, m) => s + m.duree, 0), chef = [...voix].sort((a, b) => longueur(b) - longueur(a))[0];
+  const cibles = new Map(); let cote = -1;
+  for (const p of fonds) cibles.set(p, p.bruit ? -21 : p.genre === 'batterie' && fonds.some(x => x.genre === 'prod' && !x.bruit) ? -19 : -17.5);
+  for (const p of voix) {
+    // Une voix posée en même temps que la principale est une doublure : plus discrète, et sur le côté.
+    const doublure = p !== chef && p.morceaux.reduce((s, m) => s + present(chef, m.debut, m.debut + m.duree), 0) > longueur(p) * .5;
+    cibles.set(p, doublure ? -22 : -15.5);
+    if (pareils(effetsDe(p), NEUTRE)) {
+      const m = mesures.get(p), e = { ...NEUTRE, coupeBas: doublure ? 160 : 100, compression: 42, reverb: doublure ? 24 : 14, lieu: 'plaque', echo: 0 };
+      e.chaleur = demi(borner((-4 - (m.corps - m.L - 15)) * .25, -4, 1)) || 0; // trop de bas-médiums : la voix paraît étouffée
+      e.presence = demi(borner(2 + (m.corps - m.clarte - 9) * .25, 0, 4.5));
+      e.siffle = Math.round(borner((m.souffle - m.clarte + 5) * 6 + 18, 0, 50));
+      p.effets = e;
+    }
+    if (doublure) { p.effets = { ...effetsDe(p), cote: 35 * cote, double: Math.max(30, effetsDe(p).double) }; cote = -cote; }
+  }
+  if (voix.length) for (const p of fonds) if (p.genre === 'prod' && !p.bruit && pareils(effetsDe(p), NEUTRE)) p.effets = { ...NEUTRE, mediums: -2.5, presence: -1 }; // laisse une place à la voix
+  // Volumes : si une piste demande plus que le maximum, toutes les autres descendent d'autant.
+  const max = p => (p.genre === 'voix' ? 2 : 1), voulu = new Map(actives.filter(p => cibles.has(p)).map(p => [p, 10 ** ((cibles.get(p) - mesures.get(p).L) / 20)]));
+  const trop = Math.max(1, ...[...voulu].map(([p, v]) => v / max(p)));
+  for (const [p, v] of voulu) p.volume = Math.round(borner(v / trop, .02, max(p)) * 100) / 100;
+  avance((actives.length + 1) / (actives.length + 2)); if (arret.oui) return null;
+  const maitre = await regler(neuf, sons, duree, style); if (arret.oui) return null;
+  if (voix.length && fonds.length) fait.push('Voix posée juste devant la prod');
+  else fait.push('Volumes équilibrés');
+  if (voix.length) fait.push('Voix nettoyée, régulière et plus claire');
+  if (voix.length && fonds.some(p => p.genre === 'prod' && !p.bruit)) fait.push('Place faite à la voix dans la prod');
+  if (voix.some(p => effetsDe(p).cote)) fait.push('Doublures placées sur les côtés');
+  fait.push('Volume final et finition « ' + style + ' »');
+  return { pistes: neuf, maitre, fait };
+}

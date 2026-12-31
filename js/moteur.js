@@ -1,13 +1,14 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
 import { adoucir } from './voix.js';
 import { souder } from './montage.js';
-import { creerTable, queue } from './effets.js';
+import { creerTable, queue, avanceDe } from './effets.js';
+import { creerMaitre, RETARD } from './maitre.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
 
 let ac, sortie, analyse, tampon;
-let sources = [], table = null;
+let sources = [], table = null, maitre = null, lus = null; // maitre : entrée du mastering ; lus : les sons en cours
 let enLecture = false, depart = 0, position = 0;
 
 // Sur iPhone : « playback » s'entend même en mode silencieux, « play-and-record » ouvre le micro.
@@ -117,6 +118,7 @@ const tamponDe = (p, son) => (p.accord && !avant && son.corrige?.tampon) || son.
 
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
 function lancer(p, g, sons, depuis, quand, c = ac) {
+  quand -= avanceDe(p);
   for (const m of souder(p.morceaux)) {
     const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
     if (!son || fin <= depuis) continue;
@@ -133,19 +135,24 @@ function lancer(p, g, sons, depuis, quand, c = ac) {
   }
 }
 // Mixe tout le morceau d'un coup, pour l'export : mêmes effets et mêmes réglages qu'à l'écoute, sans le métronome.
-export function mixer(pistes, sons, duree) {
-  const taux = 44100, audibles = pistes.filter(p => !p.muet);
-  const c = new OfflineAudioContext(2, Math.ceil((duree + queue(pistes)) * taux), taux), l = limiteur(c), table = creerTable(c, l.entree, gainDe);
+// depuis, duree : le passage voulu. pur : sans le limiteur, pour mesurer.
+export async function mixer(pistes, sons, duree, { depuis = 0, maitre: m = null, queue: fin = true, pur = false } = {}) {
+  const taux = 44100, audibles = pistes.filter(p => !p.muet), avance = Math.ceil(Math.max(0, ...audibles.map(avanceDe)) * taux), tete = avance + (m ? Math.round(RETARD * taux) : 0);
+  const c = new OfflineAudioContext(2, Math.ceil((duree + (fin ? queue(pistes) : 0)) * taux) + tete, taux), l = limiteur(c), bout = pur ? c.destination : l.entree, table = creerTable(c, m ? creerMaitre(c, bout, m) : bout, gainDe);
   l.sortie.connect(c.destination);
-  for (const p of audibles) lancer(p, table.ajouter(p), sons, 0, 0, c);
-  return c.startRendering();
+  for (const p of audibles) lancer(p, table.ajouter(p), sons, depuis, avance / taux, c);
+  const b = await c.startRendering();
+  if (!tete) return b;
+  const r = new AudioBuffer({ numberOfChannels: 2, length: b.length - tete, sampleRate: taux }); // enlève le retard des traitements
+  for (let k = 0; k < 2; k++) r.copyToChannel(b.getChannelData(k).subarray(tete), k);
+  return r;
 }
 // Change les sons d'une piste en pleine lecture, sans coupure.
 export function remplacer(p, sons) {
   const g = enLecture && table.entree(p.id);
   if (!g) return false;
   const quand = Math.max(depart, ac.currentTime + .04);
-  sources = sources.filter(s => { if (s.piste !== p.id) return true; try { s.stop(quand); } catch {} return false; });
+  sources = sources.filter(s => { if (s.piste !== p.id) return true; try { s.stop(quand - avanceDe(p)); } catch {} return false; });
   lancer(p, g, sons, position + quand - depart, quand);
   return true;
 }
@@ -161,6 +168,7 @@ export function reglerMetronome(reglage) {
 }
 function lancerMetronome(depuis, quand) {
   if (!metro) return;
+  if (maitre) quand += RETARD;
   const n = Math.round(240 / metro.tempo * ac.sampleRate), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), mesure = n / ac.sampleRate;
   for (let k = 0; k < 4; k++) for (let i = 0, o = Math.round(k * n / 4), f = k ? 1000 : 1600; i < ac.sampleRate * .05; i++) d[o + i] = Math.sin(2 * Math.PI * f * i / ac.sampleRate) * Math.exp(-i / ac.sampleRate * 90) * (k ? .4 : .55);
   clicMetro = ac.createBufferSource(); clicMetro.buffer = b; clicMetro.loop = true; clicMetro.connect(sortie);
@@ -168,13 +176,15 @@ function lancerMetronome(depuis, quand) {
 }
 
 // Démarre la lecture ; renvoie l'heure audio exacte du départ.
-export async function jouer(pistes, sons, depuis, dans = .06) {
+export async function jouer(pistes, sons, depuis, dans = .06, final = null) {
   arreter();
   await reveiller();
   arreter(); // deux appuis très rapprochés ne doivent pas superposer deux lectures
   position = depuis;
   depart = ac.currentTime + dans;
-  table = creerTable(ac, sortie, gainDe);
+  maitre = final && creerMaitre(ac, sortie, final); lus = sons;
+  table = creerTable(ac, maitre || sortie, gainDe);
+  for (const p of pistes) avances.set(p.id, avanceDe(p));
   for (const p of pistes) lancer(p, table.ajouter(p), sons, depuis, depart);
   enLecture = true;
   lancerMetronome(depuis, depart);
@@ -187,7 +197,7 @@ export function arreter() {
   for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
   try { clicMetro?.stop(); } catch {}
   clicMetro = null;
-  table?.fermer(); table = null;
+  table?.fermer(); table = null; maitre?.disconnect(); maitre = null; lus = null;
   sources = [];
 }
 
@@ -195,7 +205,12 @@ export function ou() { return enLecture ? position + Math.max(0, ac.currentTime 
 export function allerA(t) { position = t; }
 export const avantDepart = () => (enLecture ? depart - ac.currentTime : 0);
 export const joue = () => enLecture;
-export function regler(p) { table?.regler(p); } // volume et effets, en pleine lecture
+const avances = new Map();
+export function regler(p) { // volume et effets, en pleine lecture
+  if (!table) return;
+  table.regler(p);
+  if (avances.get(p.id) !== avanceDe(p)) { avances.set(p.id, avanceDe(p)); remplacer(p, lus); } // garde la piste calée
+}
 
 export function niveau() {
   if (!enLecture) return 0;

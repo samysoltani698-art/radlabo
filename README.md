@@ -9,7 +9,9 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/micro.js`, `js/capture.worklet.js` : l'enregistrement et la mesure du retard
 - `js/batterie.js` : styles de batterie et sons fabriqués par calcul
 - `js/tempo.js` : trouve le tempo et le premier temps d'une prod
-- `js/effets.js` : égaliseur, réverb, écho et styles tout prêts
+- `js/effets.js` : tous les effets d'une piste ; `js/presets.js` : le catalogue de presets
+- `js/maitre.js` : la finition du morceau entier ; `js/mixage.js` : le mixage automatique
+- `js/bruitages.js` : bruitages fabriqués par calcul
 - `js/export.js`, `js/export.worker.js` : export en MP3 et WAV
 - `js/autotune.js`, `js/tonalite.js`, `js/autotune.worker.js` : hauteur de la voix, correction, tonalité de la prod
 - `js/direct.worklet.js` : autotune en direct dans les écouteurs (essai)
@@ -24,8 +26,9 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs` et `serveur.mjs` (ces trois derniers demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
-2. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs`, `etape13.mjs` et `serveur.mjs` (10, 11 et serveur demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
+2. Si un preset ou un effet a changé : `node outils/presets.mjs`, qui remet tous les presets au même volume
+3. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
 Polices Chakra Petch et Hanken Grotesk, sous licence libre OFL (voir `fonts/`).
 
