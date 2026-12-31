@@ -1,7 +1,7 @@
 // Fabrique le fichier MP3 ou WAV à part, pour que l'écran reste fluide.
-onmessage = ({ data: { format, gauche, droite, taux, titre } }) => {
+onmessage = ({ data: { debit, format, gauche, droite, taux, titre } }) => {
   try {
-    postMessage({ fichier: format === 'mp3' ? enMp3(gauche, droite, taux, titre) : enWav(gauche, droite, taux) });
+    postMessage({ fichier: format === 'mp3' ? enMp3(gauche, droite, taux, titre, debit) : enWav(gauche, droite, taux) });
   } catch (e) { postMessage({ erreur: String(e) }); }
 };
 
@@ -16,9 +16,9 @@ function enWav(g, d, taux) {
   return new Blob([o], { type: 'audio/wav' });
 }
 
-function enMp3(g, d, taux, titre) {
+function enMp3(g, d, taux, titre, debit) {
   importScripts('lame.js');
-  const lame = new lamejs.Mp3Encoder(2, taux, 256), bouts = [etiquette(titre)], pas = 1152 * 40;
+  const lame = new lamejs.Mp3Encoder(2, taux, debit), bouts = [etiquette(titre)], pas = 1152 * 40;
   for (let i = 0; i < g.length; i += pas) {
     const b = lame.encodeBuffer(g.subarray(i, i + pas), d.subarray(i, i + pas));
     if (b.length) bouts.push(new Uint8Array(b));

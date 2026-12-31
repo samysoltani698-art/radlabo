@@ -9,12 +9,13 @@ export const { chromium } = createRequire(import.meta.url)('playwright');
 const racine = new URL('..', import.meta.url).pathname, d = await mkdtemp(join(tmpdir(), 'radlabo-'));
 export const vues = process.env.CAPTURES || d;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
-export const etat = { swModifie: false };
+export const etat = { swModifie: false, communaute: null }; // communaute : { url, cle } du faux serveur
 export const serveur = createServer(async (q, r) => {
   try {
     let f = new URL(q.url, 'http://x').pathname.replace(/^\/radlabo\//, '') || 'index.html';
     let c = await readFile(join(racine, f));
     if (f === 'sw.js' && etat.swModifie) c = c.toString().replace(/VERSION = '/, "VERSION = 'b");
+    if (f === 'js/serveur-config.js' && etat.communaute) c = 'export const SERVEUR = ' + JSON.stringify(etat.communaute);
     r.setHeader('content-type', types[extname(f)] || 'application/octet-stream'); r.end(c);
   } catch { r.statusCode = 404; r.end(); }
 });

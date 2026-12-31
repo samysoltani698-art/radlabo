@@ -6,6 +6,7 @@ import { STYLES, NEUTRE, effetsDe, styleDe, queue } from './effets.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
+import { actif as communauteActive, creerCommunaute } from './communaute.js';
 import { FORMATS, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
@@ -196,6 +197,7 @@ async function listerProjets() {
   $('projets').textContent = ''; $('v-projets').textContent = '';
   if (vue === 'projets') return pageProjets(liste);
   if (vue === 'profil') return pageProfil(liste);
+  if (vue === 'communaute') return;
   $('salut').querySelector('h2').textContent = prefs.nom ? `Salut ${prefs.nom}` : 'Prêt à créer ?';
   $('salut').querySelector('p').textContent = liste.length ? 'On reprend où tu en étais, ou on part de zéro ?' : 'Importe une prod, ou pars d\'un rythme tout prêt.';
   if (!liste.length) return;
@@ -207,7 +209,9 @@ async function listerProjets() {
 /* ---------- pages : projets et profil ---------- */
 function allerVue(v) {
   if (occupe || !accueil) return;
+  if (v !== 'communaute') communaute?.arreter();
   vue = v; afficher(); scrollTo(0, 0);
+  if (v === 'communaute') communaute.ouvrir();
 }
 const titrer = (page, t) => { const h = document.createElement('h2'); h.className = 'grand-titre'; h.textContent = t; page.append(h); };
 function pageProjets(liste) {
@@ -270,7 +274,7 @@ function panneauIdentite() {
   g.className = 'couleurs';
   COULEURS.forEach((x, n) => { const b = document.createElement('button'); b.style.background = x; b.setAttribute('aria-label', 'Couleur ' + (n + 1)); b.setAttribute('aria-pressed', n === couleur); b.onclick = () => { couleur = n; [...g.children].forEach((y, k) => y.setAttribute('aria-pressed', k === n)); }; g.append(b); });
   $('fermer').textContent = 'Annuler';
-  const garder = () => { changer({ nom: i.value.trim(), couleur }); $('panneau').close(); listerProjets(); };
+  const garder = () => { changer({ nom: i.value.trim(), couleur }); communaute?.changerCouleur(couleur); $('panneau').close(); listerProjets(); };
   i.onkeydown = x => { if (x.key === 'Enter') garder(); };
   corps.append(i, g); bouton(corps, 'Enregistrer', 'or', garder);
 }
@@ -301,7 +305,8 @@ async function panneauDonnees() {
 }
 function panneauConfidentialite() {
   const corps = ouvrirPanneau('Confidentialité');
-  texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> Radlabo ne les envoie nulle part.');
+  texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> ' + (communaute ? 'Seul ce que tu publies dans la communauté est envoyé.' : 'Radlabo ne les envoie nulle part.'));
+  if (communaute) texte(corps, '<b>Communauté :</b> ton pseudo, tes publications, tes likes et tes commentaires sont gardés chez Supabase, notre hébergeur. Seuls les membres les voient. Supprimer ton compte efface tout.');
   texte(corps, 'Pas de publicité, pas de pistage. Le micro ne s\'ouvre que pour une prise, une mesure ou un essai.');
   texte(corps, 'L\'application est hébergée par GitHub, qui voit passer les visites comme tout site web.');
 }
@@ -311,7 +316,7 @@ function panneauEffacer() {
   const b = bouton(corps, 'Tout effacer', 'danger', async () => {
     if (!b.classList.contains('sur')) { b.classList.add('sur'); b.textContent = 'Appuie encore pour confirmer'; return; }
     try { await stockage.toutEffacer(); } catch { return dire('Impossible d\'effacer. Réessaie.'); }
-    oublier(); for (const k of ['radlabo-calage', 'radlabo-calage-vu', 'radlabo-taille']) localStorage.removeItem(k);
+    communaute?.sortir(); oublier(); for (const k of ['radlabo-calage', 'radlabo-calage-vu', 'radlabo-taille']) localStorage.removeItem(k);
     direct = null; $('panneau').close(); allerVue('accueil'); dire('Tout est effacé.', 3000);
   });
 }
@@ -688,7 +693,7 @@ function afficher() {
   $('accorder').hidden = !uneVoix; $('calage').hidden = uneVoix;
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
-  $('v-projets').hidden = !vide || vue !== 'projets'; $('v-profil').hidden = !vide || vue !== 'profil'; $('menu').hidden = !vide;
+  $('v-projets').hidden = !vide || vue !== 'projets'; $('v-profil').hidden = !vide || vue !== 'profil'; $('v-communaute').hidden = !vide || vue !== 'communaute'; if (!vide) communaute?.arreter(); $('menu').hidden = !vide;
   for (const b of $('menu').children) b.toggleAttribute('aria-current', b.dataset.vue === vue);
   $('accueil').hidden = !vide || vue !== 'accueil'; $('studio').hidden = vide; $('transport').hidden = vide;
   $('ajout').hidden = projet.pistes.length >= PISTES_MAX;
@@ -805,8 +810,22 @@ function panneauExport() {
     g.append(b);
   }
   corps.append(g);
+  if (communaute) bouton(corps, 'Publier dans la communauté', '', publierProjet);
   const muettes = projet.pistes.filter(p => p.muet).length;
   texte(corps, (muettes ? `${muettes > 1 ? 'Tes pistes muettes ne seront pas' : 'Ta piste muette ne sera pas'} dans le fichier. ` : '') + 'Ton projet reste modifiable ici.');
+}
+async function voirCommunaute() { await allerAccueil(); allerVue('communaute'); }
+function publierProjet() {
+  if (occupe) return;
+  if (!communaute.connecte()) { $('panneau').close(); return dire('Rejoins d\'abord la communauté.', 4000, ['Voir', voirCommunaute]); }
+  communaute.panneauSon({ nom: projet.nom, duree: duree(), curseur, preparer: async debut => {
+    if (occupe) return null;
+    occupe = true; garderEcran(true); dire('Je prépare l\'extrait…', 0); const arret = {}, stop = () => { arret.oui = true; arret.couper?.(); };
+    $('panneau').addEventListener('close', stop, { once: true });
+    try { const f = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format: 'mp3', arret, avance() {}, debut, max: 60, debit: 128 }); if (!f) dire('Publication annulée.', 2000); return f; }
+    catch (e) { if (e.message !== 'silence') throw e; dire('Ce passage est silencieux. Choisis un autre début.', 4500); return null; }
+    finally { occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop); }
+  } });
 }
 async function lancerExport(format) {
   if (occupe) return;
@@ -1232,6 +1251,11 @@ const GUIDES = [
     ['Place ton micro', 'Le micro d\'un téléphone est en bas. Tiens-le à <b>15 ou 20 cm</b>, un peu sur le côté de la bouche, pour éviter les « p » qui claquent.'],
     ['Enregistre', '<b>1.</b> Importe ta prod.<br><b>2.</b> Touche <b>Texte</b> et colle tes paroles.<br><b>3.</b> Touche le bouton rouge et attends la fin du décompte.<br>Une erreur ? Continue : tu couperas après.'],
   ]],
+  ['Trouver une prod', 'i-loupe', [
+    ['Une prod vue sur YouTube ?', 'Regarde la <b>description</b> de la vidéo : beaucoup de beatmakers y mettent leur lien de téléchargement, gratuit ou payant. Tu auras un meilleur son, et son accord.<br>Pas de lien ? Écris-lui, la plupart répondent.'],
+    ['Où chercher', '<a href="https://www.beatstars.com" target="_blank" rel="noopener">BeatStars</a> · des beatmakers, avec des prods gratuites ou à louer<br><a href="https://pixabay.com/music/" target="_blank" rel="noopener">Pixabay Musique</a> · téléchargement gratuit<br>Lis toujours les conditions : « gratuit » veut souvent dire « sans gagner d\'argent avec ».'],
+    ['Importe-la', 'Télécharge le fichier sur ton téléphone, puis touche <b>Importer une prod</b> dans l\'accueil. Sur iPhone, il se trouve dans <b>Fichiers</b>, puis <b>Téléchargements</b>.'],
+  ]],
   ['Une voix qui ressort', 'i-prod', [
     ['Baisse la prod', 'Le premier réglage n\'est pas un effet : c\'est le <b>volume</b>. Mets la prod vers 60 % et remonte jusqu\'à ce que chaque mot reste clair.'],
     ['Fais de la place', 'Sur la prod, choisis l\'effet <b>Place à la voix</b>.<br>Sur la voix, essaie <b>Rap</b> ou <b>Chanté</b>.'],
@@ -1355,6 +1379,11 @@ $('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };
 $('beat').onclick = $('mon-beat').onclick = panneauBeat;
 $('exporter').onclick = panneauExport;
+const communaute = communauteActive ? creerCommunaute({
+  page: $('v-communaute'), dire, ouvrirPanneau, fermer: () => $('panneau').close(), bouton, texte, quand,
+  projets: async () => (await lireProjets()).filter(dureeDe), voir: voirCommunaute, choisirProjet: async id => { await moteur.reveiller().catch(() => {}); await ouvrir(id); if (!accueil) publierProjet(); }, debloquer: () => pause(),
+}) : null;
+$('menu').querySelector('[data-vue=communaute]').hidden = !communaute;
 for (const b of $('menu').children) b.onclick = () => allerVue(b.dataset.vue);
 $('restaurer').onchange = e => { const f = e.target.files[0]; e.target.value = ''; restaurer(f); };
 for (const [nom, r] of Object.entries(RYTHMES)) {
@@ -1405,4 +1434,6 @@ const dernierOuvert = localStorage.getItem('radlabo-ouvert') ?? 'courant';
 if (dernierOuvert) document.body.classList.add('ouverture');
 afficher();
 requestAnimationFrame(image);
-demarrer(dernierOuvert);
+const invitation = communaute && /^#invitation=([A-Za-z0-9-]{8,20})$/.exec(location.hash)?.[1];
+if (invitation) { history.replaceState(null, '', location.pathname); communaute.inviterAvec(invitation); }
+Promise.resolve(demarrer(invitation ? '' : dernierOuvert)).then(() => { if (invitation) allerVue('communaute'); });

@@ -18,11 +18,13 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/cadran.js` : le cadran circulaire
 - `js/preferences.js` : profil et préférences
 - `js/archive.js` : sauvegarde des projets dans un fichier `.radlabo`
+- `js/communaute.js` : onglet Communauté ; `js/serveur.js` : dialogue avec Supabase ; `js/serveur-config.js` : adresse et clé publique
+- `serveur/installation.sql` : base de données et règles de sécurité, à coller dans Supabase (relançable)
 - `js/stockage.js` : la sauvegarde sur l'appareil
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` et `etape9.mjs` (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs` et `serveur.mjs` (ces deux derniers demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
 2. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
 Polices Chakra Petch et Hanken Grotesk, sous licence libre OFL (voir `fonts/`).

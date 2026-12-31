@@ -8,11 +8,14 @@ const souffler = () => new Promise(ok => setTimeout(ok));
 export const nomFichier = (nom, format) => (nom.replace(/[\\/:*?"<>|\u0000-\u001f…]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Radlabo') + '.' + format;
 
 // avance(0 à 1) suit la progression ; arret.oui interrompt. Renvoie un File, ou null si interrompu.
-export async function exporter({ pistes, sons, duree, nom, format, avance, arret }) {
+export async function exporter({ pistes, sons, duree, nom, format, avance, arret, debut = 0, max: long = Infinity, debit = 256 }) {
   const mix = await mixer(pistes, sons, duree);
   if (arret.oui) return null;
   avance(format === 'mp3' ? .25 : .7);
-  const canaux = [mix.getChannelData(0), mix.getChannelData(1)], n = mix.length, bloc = 1 << 19;
+  const de = Math.round(debut * mix.sampleRate), n = Math.min(mix.length - de, Math.round(long * mix.sampleRate)), bloc = 1 << 19;
+  const canaux = [0, 1].map(c => mix.getChannelData(c).subarray(de, de + n));
+  if (de) for (const d of canaux) for (let i = 0; i < 882 && i < n; i++) d[i] *= i / 882; // extrait : entrée et sortie en douceur
+  if (de + n < mix.length) for (const d of canaux) for (let i = 0, f = Math.min(n, 44100); i < f; i++) d[n - 1 - i] *= i / f;
   let max = 0;
   for (const d of canaux) for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) { const v = Math.abs(d[j]); if (v > max) max = v; } await souffler(); }
   if (max < .0005) throw new Error('silence');
@@ -24,14 +27,15 @@ export async function exporter({ pistes, sons, duree, nom, format, avance, arret
     entiers.push(e);
   }
   if (arret.oui) return null;
+  const onde = Array.from({ length: 48 }, (_, k) => { let m = 0; for (let i = Math.floor(k * n / 48), f = Math.floor((k + 1) * n / 48); i < f; i += 8) m = Math.max(m, Math.abs(entiers[0][i]), Math.abs(entiers[1][i])); return Math.round(m / 32768 * 9); }).join(''); // dessin du son, 48 chiffres
   const [gauche, droite] = entiers, ouvrier = new Worker(new URL('export.worker.js', import.meta.url));
   try {
     const blob = await new Promise((ok, non) => {
       arret.couper = () => ok(null);
       ouvrier.onerror = e => non(new Error(e.message || 'fichier'));
       ouvrier.onmessage = ({ data }) => { if (data.erreur) non(new Error(data.erreur)); else if (data.fichier) ok(data.fichier); else avance(.25 + data.avance * .75); };
-      ouvrier.postMessage({ format, gauche, droite, taux: mix.sampleRate, titre: nom }, [gauche.buffer, droite.buffer]);
+      ouvrier.postMessage({ debit, format, gauche, droite, taux: mix.sampleRate, titre: nom }, [gauche.buffer, droite.buffer]);
     });
-    return blob && new File([blob], nomFichier(nom, format), { type: blob.type });
+    return blob && Object.assign(new File([blob], nomFichier(nom, format), { type: blob.type }), { onde, duree: n / mix.sampleRate });
   } finally { ouvrier.terminate(); }
 }
