@@ -14,14 +14,21 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
 
   /* ---------- outils ---------- */
   // Exécute une action du serveur : une seule à la fois par bouton, erreur expliquée.
-  async function agir(b, action) {
+  async function agir(b, action, montrer) {
     if (b.disabled) return;
     b.disabled = true;
     try { return await action(); }
-    catch (e) { if (!(e instanceof serveur.Souci)) console.warn(e); dire(e instanceof serveur.Souci ? e.message : 'Ça n\'a pas marché. Réessaie.', 4500); if (!serveur.connecte() && moi) { moi = null; afficher(); } }
+    catch (e) { if (!(e instanceof serveur.Souci)) console.warn(e); const m = e instanceof serveur.Souci ? e.message : 'Ça n\'a pas marché. Réessaie.'; dire(m, 4500); montrer?.(m); if (!serveur.connecte() && moi) { moi = null; afficher(); } }
     finally { b.disabled = false; }
   }
   const avatar = (x, action) => { const a = el(action ? 'button' : 'span', 'avatar', [...x.pseudo][0].toUpperCase()); a.style.background = COULEURS[x.couleur] || COULEURS[0]; if (action) { a.setAttribute('aria-label', 'Profil de ' + x.pseudo); a.onclick = action; } return a; };
+  // Les codes font 10 caractères et n'utilisent jamais 0, 1, O, I ni L : on repère l'erreur avant d'appeler le serveur.
+  function lireCode(v) {
+    const c = v.normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, ''), faux = [...new Set(c.match(/[01OIL]/g) || [])];
+    if (c.length !== 10) throw new serveur.Souci(`Le code fait 10 caractères, le tien en a ${c.length}. Vérifie qu'il ne manque rien et qu'il n'y a rien en trop.`);
+    if (faux.length) throw new serveur.Souci(`Un code ne contient jamais « ${faux.join(' » ni « ')} ». Regarde bien ce caractère, ou colle le code.`);
+    return c;
+  }
   function champ(corps, nom, type, plus = {}) {
     const l = el('label', 'champ', nom), i = el('input'); i.type = type; Object.assign(i, { required: true, autocapitalize: 'none', spellcheck: false }, plus); l.append(i); corps.append(l); return i;
   }
@@ -31,7 +38,8 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   function coche(corps, mot) { const l = el('label', 'coche'), i = el('input'); i.type = 'checkbox'; i.required = true; l.append(i, el('span', '', mot)); corps.append(l); return i; }
   function formulaire(titre, valider, action) {
     const corps = ouvrirPanneau(titre), f = el('form'), champs = el('div'), b = el('button', 'pilule grand or', valider); corps.append(f); f.append(champs, b);
-    f.onsubmit = e => { e.preventDefault(); agir(b, action); };
+    const alerte = el('p', 'souci'); alerte.hidden = true; alerte.setAttribute('role', 'alert'); f.insertBefore(alerte, b);
+    f.onsubmit = e => { e.preventDefault(); alerte.hidden = true; agir(b, action, m => { alerte.textContent = m; alerte.hidden = false; }); };
     return champs;
   }
   function confirmer(b, mot, action) { b.onclick = () => { if (!b.classList.contains('sur')) { b.classList.add('sur'); b.textContent = mot; return; } agir(b, action); }; }
@@ -43,12 +51,13 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   /* ---------- compte ---------- */
   function panneauInscription() {
     const c = formulaire('Rejoindre', 'Créer mon compte', async () => {
+      const invitation = lireCode(code.value); code.value = invitation;
       if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,18}[A-Za-z0-9]$/.test(pseudo.value.trim())) throw new serveur.Souci('Pseudo : 3 à 20 lettres ou chiffres, sans accent ni espace.');
-      await serveur.inscrire({ pseudo: pseudo.value.trim(), mdp: mdp.value, invitation: code.value, couleur: prefs.couleur });
+      await serveur.inscrire({ pseudo: pseudo.value.trim(), mdp: mdp.value, invitation, couleur: prefs.couleur });
       if (!prefs.nom) changer({ nom: pseudo.value.trim() });
       codeRecu = ''; fermer(); await ouvrir(); dire('Bienvenue dans la communauté !', 3000);
     });
-    const code = champ(c, 'Code d\'invitation', 'text', { value: codeRecu, autocomplete: 'off', maxLength: 20 });
+    const code = champ(c, 'Code d\'invitation', 'text', { value: codeRecu, autocomplete: 'off', autocapitalize: 'characters', className: 'majuscules' }); code.setAttribute('autocorrect', 'off');
     const pseudo = champ(c, 'Pseudo, visible par les membres', 'text', { value: prefs.nom.normalize('NFD').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20), autocomplete: 'username', maxLength: 20 });
     const mdp = champ(c, 'Mot de passe, 8 caractères ou plus', 'password', { autocomplete: 'new-password', minLength: 8, maxLength: 60 });
     coche(c, 'J\'ai 15 ans ou plus et j\'accepte les règles.');
@@ -62,7 +71,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   }
   function panneauOubli() {
     const c = formulaire('Mot de passe oublié', 'Changer mon mot de passe', async () => {
-      if (!await serveur.appeler('nouveau_mot_de_passe', { p_pseudo: pseudo.value.trim(), p_code: code.value, p_mdp: mdp.value })) throw new serveur.Souci('Pseudo ou code de secours incorrect, ou code expiré.');
+      if (!await serveur.appeler('nouveau_mot_de_passe', { p_pseudo: pseudo.value.trim(), p_code: lireCode(code.value), p_mdp: mdp.value })) throw new serveur.Souci('Pseudo ou code de secours incorrect, ou code expiré.');
       await serveur.entrer(pseudo.value, mdp.value); fermer(); await ouvrir(); dire('Mot de passe changé.', 3000);
     });
     texte(c, 'Demande un <b>code de secours</b> à la personne qui t\'a invité. Il marche une fois, pendant un jour.');

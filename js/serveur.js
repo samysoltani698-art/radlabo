@@ -53,7 +53,7 @@ export const appeler = (nom, x = {}) => demander('/rest/v1/rpc/' + nom, { corps:
 const adresse = pseudo => pseudo.trim().toLowerCase() + '@' + DOMAINE;
 export async function inscrire({ pseudo, mdp, invitation, couleur }) {
   const etat = await appeler('verifier_invitation', { p_code: invitation, p_pseudo: pseudo });
-  if (etat === 'code') throw new Souci('Ce code d\'invitation n\'est pas valable, ou il a déjà servi.');
+  if (etat === 'code') throw new Souci('Ce code n\'est pas valable, ou il a déjà servi. Attention aux caractères qui se ressemblent : S et 5, B et 8, Z et 2.');
   if (etat === 'pseudo') throw new Souci('Ce pseudo est déjà pris.');
   const r = await brut('/auth/v1/signup', { corps: { email: adresse(pseudo), password: mdp, data: { pseudo, invitation, couleur } } });
   if (r.d?.error_code === 'weak_password') throw new Souci('Ce mot de passe est trop facile à deviner.');
