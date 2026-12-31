@@ -1,8 +1,8 @@
 // Boucles toutes prêtes : elles vont toujours ensemble (même tempo, mêmes accords). On les empile, puis elles deviennent une prod de l'atelier.
-import * as moteur from './moteur.js';
 import { RYTHMES, INSTRUMENTS as COUPS, creerMotif } from './batterie.js';
 import { instrumentDe, notesDe, accordsDe } from './instruments.js';
-import { canalCoup, canalJeu, motifVide, rendreBoucle, dureePas, mesuresMax, signature } from './compo.js';
+import { canalCoup, canalJeu, motifVide, dureePas, mesuresMax } from './compo.js';
+import { creerPile } from './pile.js';
 export const FAMILLES = [['batterie', 'Batterie'], ['basse', 'Basse'], ['accords', 'Accords'], ['melodie', 'Mélodie']];
 const FRAPPES = ['Classique', 'Nerveuse', 'Légère'];
 const SONS = {
@@ -52,22 +52,12 @@ export function compoDeBoucles({ style, couleur = 0, choix }, tempo, cle, id, fo
 }
 
 export function creerBoucles(app) { // app : ouvrirPanneau, texte, bouton, dire, tempo(style), cle(), dureeProd(), ajouter(nom, compo, style)
-  const $ = id => document.getElementById(id), etat = { style: 'Trap', couleur: 0, choix: {} }, jouees = new Map(), prets = new Map(); let t0 = 0, tour = 0, ouvert = false;
-  const couper = f => { const j = jouees.get(f); if (!j) return; jouees.delete(f); j.g.gain.setTargetAtTime(0, moteur.contexte().currentTime, .012); try { j.s.stop(moteur.contexte().currentTime + .1); } catch {} };
-  const arreter = () => { tour++; for (const f of [...jouees.keys()]) couper(f); };
+  const $ = id => document.getElementById(id), etat = { style: 'Trap', couleur: 0, choix: {} }, pile = creerPile(() => app.dire('Le son n\'a pas pu se lancer. Touche encore une boucle.')), arreter = pile.arreter; let ouvert = false;
   const faire = async f => { // le son d'une boucle seule
-    let n = 0; const c = compoDeBoucles({ ...etat, choix: f === 'basse' ? { batterie: etat.choix.batterie, basse: etat.choix.basse } : { [f]: etat.choix[f] } }, app.tempo(etat.style), app.cle(), () => 'b' + n++), m = c.motifs.at(-1); c.motifs = [m]; c.canaux = c.canaux.filter(x => m.pas[x.id] || m.notes[x.id]); c.plan = {};
-    const cle = signature(c, app.tempo(etat.style)); let b = prets.get(cle);
-    if (!b) { const [x] = await rendreBoucle(c, m, app.tempo(etat.style)); b = moteur.contexte().createBuffer(1, x.length, 44100); b.copyToChannel(x, 0); } prets.delete(cle); prets.set(cle, b); if (prets.size > 16) prets.delete(prets.keys().next().value); return b;
+    let n = 0; const c = compoDeBoucles({ ...etat, choix: f === 'basse' ? { batterie: etat.choix.batterie, basse: etat.choix.basse } : { [f]: etat.choix[f] } }, app.tempo(etat.style), app.cle(), () => 'b' + n++), t = app.tempo(etat.style);
+    return pile.tampon(c, c.motifs.at(-1), t);
   };
-  // Met la lecture en accord avec les choix. Tout part du même instant : les boucles restent toujours calées.
-  async function suivre(depuisZero = false) {
-    const moi = ++tour, voulu = FAMILLES.map(f => f[0]).filter(f => etat.choix[f] !== undefined), neufs = new Map();
-    try { await moteur.reveiller(); for (const f of voulu) { neufs.set(f, await faire(f)); if (moi !== tour) return; } } catch (e) { console.warn(e); return app.dire('Le son n\'a pas pu se lancer. Touche encore une boucle.'); }
-    if (!ouvert) return; const c = moteur.contexte(), t = c.currentTime + .03; if (depuisZero || !jouees.size) t0 = t;
-    for (const f of [...jouees.keys()]) if (neufs.get(f) !== jouees.get(f).b || depuisZero) couper(f);
-    for (const [f, b] of neufs) { if (jouees.has(f)) continue; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .006); s.connect(g).connect(moteur.sortieDirecte()); s.start(t, (t - t0) % b.duration); jouees.set(f, { s, g, b }); }
-  }
+  const suivre = zero => pile.suivre(FAMILLES.map(f => f[0]).filter(f => etat.choix[f] !== undefined), faire, () => ouvert, zero);
   function page() {
     const corps = app.ouvrirPanneau('Boucles'); $('fermer').textContent = 'Fermer'; corps.classList.add('boucles');
     const puces = (l, actif, clic) => { const d = document.createElement('div'); d.className = 'puces'; for (const [i, nom] of l.entries()) { const b = document.createElement('button'); b.textContent = nom; b.setAttribute('aria-pressed', i === actif); b.onclick = () => { for (const x of d.children) x.setAttribute('aria-pressed', x === b); clic(i); }; d.append(b); } corps.append(d); };

@@ -16,6 +16,7 @@ import { AMPLIS, PRESETS_GUITARE, PRESETS_BASSE, preparerCorde } from './amplis.
 import { creerAtelier } from './atelier.js';
 import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './compo.js';
 import { creerBoucles } from './boucles.js';
+import { creerIdees } from './idees.js';
 import { creerVisite } from './visite.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
@@ -1797,19 +1798,21 @@ async function creerCompo(style) {
 
 /* ---------- boucles toutes prêtes ---------- */
 const cleSure = () => (projet.cle && projet.cle.gamme !== 'toutes' ? projet.cle : { note: 9, gamme: 'mineur' });
-const boucles = creerBoucles({
-  dire, ouvrirPanneau, texte: (...a) => texte(...a), bouton: (...a) => bouton(...a), tempo: style => projet.tempo || RYTHMES[style].conseil, cle: cleSure, dureeProd: () => (prod() ? Math.max(0, duree() - (projet.premier || 0)) : 0),
+const outilsBoucles = {
+  dire, ouvrirPanneau, texte: (...a) => texte(...a), bouton: (...a) => bouton(...a), dureeProd: () => (prod() ? Math.max(0, duree() - (projet.premier || 0)) : 0),
   ajouter: async (e, tempo, faire) => {
     if (occupe) return; occupe = true; $('panneau').close(); dire('J\'assemble ton morceau…', 0);
     try {
-      if (!projet.tempo) { projet.tempo = tempo; projet.premier = 0; reglerMetro(); } if (!projet.cle && !prod()) projet.cle = cleSure();
-      const compo = faire(nouvelId); compo.long = dureeCompo(compo, projet.tempo); const p = { id: nouvelId(), genre: 'compo', nom: 'Boucles ' + e.style, volume: .8, muet: false, compo, morceaux: [{ id: nouvelId(), son: signature(compo, projet.tempo), debut: projet.premier || 0, decalage: 0, duree: compo.long }] };
+      if (!projet.tempo) { projet.tempo = tempo; projet.premier = 0; reglerMetro(); } if (!projet.cle && !prod()) projet.cle = e.cle || cleSure();
+      const compo = faire(nouvelId); compo.long = dureeCompo(compo, projet.tempo); const p = { id: nouvelId(), genre: 'compo', nom: e.nom || 'Boucles ' + e.style, volume: .8, muet: false, compo, morceaux: [{ id: nouvelId(), son: signature(compo, projet.tempo), debut: projet.premier || 0, decalage: 0, duree: compo.long }] };
       projet.pistes.push(p); accueil = false; try { await assurerJeu(p); } catch (x) { projet.pistes = projet.pistes.filter(y => y !== p); throw x; }
       moteur.allerA(0); valider(); occupe = false; afficher(); scrollTo(0, 0); dire('Ton morceau est prêt. Appuie sur lecture.', 5000, ['Modifier', () => ouvrirAtelier(p)]);
     } catch (x) { console.warn(x); occupe = false; afficher(); dire('Le morceau n\'a pas pu être assemblé. Ferme tes autres applis, puis réessaie.', 6000); }
   },
-});
-async function panneauBoucles() {
+};
+const boucles = creerBoucles({ ...outilsBoucles, tempo: style => projet.tempo || RYTHMES[style].conseil, cle: cleSure });
+const idees = creerIdees({ ...outilsBoucles, tempo: conseil => projet.tempo || conseil, cle: () => (prod() || (projet.cle && projet.cle.gamme !== 'toutes') ? cleSure() : null) });
+async function panneauBoucles(quoi = boucles) {
   if (occupe) return; if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
   if (moteur.joue()) pause(); moteur.reveiller().catch(() => {});
   if (prod() && (!projet.tempo || !projet.cle)) { // les boucles doivent suivre la vitesse et les notes de la prod
@@ -1817,9 +1820,9 @@ async function panneauBoucles() {
     try { if (!projet.tempo) { const r = analyserProd(); if (r?.bpm) { projet.tempo = r.bpm; projet.premier = r.premier || 0; reglerMetro(); } } await assurerCle(); } catch (e) { console.warn(e); } finally { occupe = false; }
     valider(); afficher(); if (!$('panneau').open) return;
   }
-  boucles.ouvrir(); if (prod()) dire('Boucles réglées sur ta prod. Ça sonne faux ? Change la tonalité dans « Ma voix », puis « Autotune ».', 5000);
+  quoi.ouvrir(); if (prod()) dire((quoi === idees ? 'Idées' : 'Boucles') + ' réglées sur ta prod. Ça sonne faux ? Change la tonalité dans « Ma voix », puis « Autotune ».', 5000);
 }
-$('boucles').onclick = $('mes-boucles').onclick = panneauBoucles;
+$('boucles').onclick = $('mes-boucles').onclick = () => panneauBoucles(); $('idees').onclick = $('mes-idees').onclick = () => panneauBoucles(idees);
 
 /* ---------- bruitages ---------- */
 let rayonBruit = 'Montées';
