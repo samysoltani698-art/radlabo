@@ -1,5 +1,5 @@
 // Profil et préférences, gardés sur l'appareil.
-const CLE = 'radlabo-prefs', DEFAUT = { nom: '', couleur: 0, decompte: 1, accord: '', metro: false, retour: 100, espace: 0, casque: '', micro: '' };
+const CLE = 'radlabo-prefs', DEFAUT = { nom: '', couleur: 0, decompte: 1, accord: '', metro: false, retour: 100, espace: 0, casque: '', micro: '', pasBt: false };
 export const COULEURS = ['#d8ae4a', '#5fae82', '#7fd6d0', '#ff8c80', '#b79cf0', '#eef4ee'];
 let lues = {};
 try { lues = JSON.parse(localStorage.getItem(CLE)) || {}; } catch {}

@@ -9,6 +9,10 @@ export async function micros() {
   try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.label && d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => ({ id: d.deviceId, nom: d.label })); } catch { return []; }
 }
 
+// Des écouteurs Bluetooth sont-ils connectés ? On ne peut le deviner qu'au nom des micros.
+const BLUETOOTH = /airpods|bluetooth|buds|beats|bose|jbl|sony|jabra|marshall|soundcore|hands-?free|mains libres/i;
+export const bluetooth = async () => (await micros()).some(m => BLUETOOTH.test(m.nom));
+
 // Renvoie { debut (s), blocs, taux, surBloc, surPerte, fermer }.
 export async function ouvrirMicro() {
   session('play-and-record');

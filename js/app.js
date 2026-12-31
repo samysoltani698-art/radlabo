@@ -434,6 +434,9 @@ function finDeplacement() { if (reprendre) { reprendre = false; lire(); } }
 const TEMPS = .8; // durée d'un temps du décompte, en secondes
 const CALE = () => (prefs.casque === 'bt' ? 'radlabo-calage-bt' : 'radlabo-calage'), CALE_VU = () => CALE() + '-vu'; // le Bluetooth a son propre retard
 const lireCalage = () => { const v = localStorage.getItem(CALE()); return v === null ? null : +v; };
+// Sans mesure Bluetooth : le retard du téléphone, plus celui constaté avec de vrais AirPods sur iPhone 12.
+const BT_EN_PLUS = .225, filaire = () => { const v = localStorage.getItem('radlabo-calage'); return v === null ? null : +v; };
+const retardConnu = () => { const v = lireCalage(), f = filaire(); if (v !== null) return v; if (prefs.casque !== 'bt') return moteur.retardEstime(); return f === null ? .3 : f > .2 ? f : f + BT_EN_PLUS; };
 const ecrireCalage = v => localStorage.setItem(CALE(), v);
 let veille;
 async function garderEcran(oui) {
@@ -489,7 +492,7 @@ async function commencer() {
   while (temps < .42) temps *= 2;
   const p = prise = {
     id: nouvelId(), etat: 'prepare', depuis, temps, compte: (projet.tempo ? 4 : 3) * (prefs.decompte === 2 ? 2 : 1), deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
-    cible, piste: cible ? { ...structuredClone(cible), id: nouvelId(), plage: undefined, plages: undefined, morceaux: [] } : { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
+    cible, piste: cible ? { ...structuredClone(cible), id: nouvelId(), plage: undefined, plages: undefined, ajust: 0, morceaux: [] } : { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
   };
   occupe = true; accueil = false; timeline.choisir(null);
   document.body.classList.add('prise', 'decompte');
@@ -499,9 +502,12 @@ async function commencer() {
   try { p.micro = await micro.ouvrirMicro(); }
   catch (e) { if (prise === p) { ranger(p); dire(erreurMicro(e), 6000); } return; }
   if (prise !== p) return p.micro.fermer(); // annulé pendant la demande d'autorisation
+  if (prefs.casque !== 'bt' && !prefs.pasBt && await micro.bluetooth()) { if (prise === p) { ranger(p); vuBluetooth(commencer); } return; }
+  if (prefs.casque === 'bt') { await new Promise(ok => setTimeout(ok, 800)); if (prise !== p) return; } // le temps que les écouteurs changent de mode, comme pendant la mesure
   garderEcran(true);
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
-  p.retard = lireCalage() ?? (prefs.casque === 'bt' ? Math.max(.25, moteur.retardEstime()) : moteur.retardEstime());
+  p.retard = retardConnu();
+  p.piste.cale = p.retard;
   if (prefs.accord && !cible) p.piste.accord = prefs.accord;
   if (prefs.metro && projet.tempo && !metro) { p.metro = metro = true; reglerMetro(); }
   if (direct) {
@@ -589,6 +595,7 @@ async function finirPrise(raison) {
   if (!garde) return dire('Prise chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
   if (niveau < 1e-4) return dire('Je n\'entends rien : vérifie que ton micro n\'est pas coupé.', 7000);
   if (raison) return dire(raison, 5000);
+  if (prefs.casque === 'bt' && niveau >= .002) { const v = projet.pistes.includes(p.piste) ? p.piste : p.cible; return dire('Prise gardée. Ta voix est décalée ?', 7000, ['Caler', () => { reglages(v, 'calage'); lire(); }]); }
   dire(max > .985 && niveau > .1 ? 'Prise gardée, mais ça sature : éloigne-toi un peu du micro.' : niveau < .002 ? 'Prise gardée, mais ta voix est très faible : rapproche-toi du micro.' : 'Prise gardée. Appuie sur lecture.', 4500);
 }
 
@@ -604,8 +611,9 @@ async function ajouterVoix(piste, tout, taux, debut, decalage, long, cible) {
   sons.set(id, son);
   piste.plage = [decalage, long];
   piste.morceaux = [{ id: nouvelId(), son: id, debut, decalage, duree: Math.min(long, tout.length / taux - decalage) }];
-  const [m] = piste.morceaux, ici = cible && projet.pistes.includes(cible);
-  if (ici && !cible.morceaux.some(x => x.debut < m.debut + m.duree && x.debut + x.duree > m.debut)) { // la place est libre : la prise rejoint sa piste
+  const [m] = piste.morceaux, ici = cible && projet.pistes.includes(cible), aj = (ici && cible.ajust) || 0;
+  if (ici && !cible.morceaux.some(x => x.debut - aj < m.debut + m.duree && x.debut - aj + x.duree > m.debut)) { // la place est libre : la prise rejoint sa piste
+    m.debut += aj; cible.cale = (piste.cale || 0) - aj; // le décalage déjà réglé sur la piste ne doit pas bouger la nouvelle prise
     cible.plages = { ...cible.plages, [id]: piste.plage }; cible.morceaux.push(m); cible.morceaux.sort((a, b) => a.debut - b.debut); if (piste.accord) cible.accord = piste.accord;
   } else { // sinon une piste jumelle, pour empiler les voix
     if (piste.role) { const n = projet.pistes.filter(x => x.role === piste.role).length; piste.nom = n ? `${piste.role} ${n + 1}` : piste.role; if (piste.effets?.cote) piste.effets.cote *= n % 2 ? -1 : 1; }
@@ -662,9 +670,10 @@ function panneauCalage(premiereFois) {
   if (occupe) return;
   pause();
   const corps = ouvrirPanneau(premiereFois ? 'Avant ta première prise' : 'Mes écouteurs'), deja = lireCalage(), bt = prefs.casque === 'bt'; $('fermer').textContent = 'Fermer';
-  puces(corps, CASQUES.map(c => c[1]), CASQUES.find(c => c[0] === prefs.casque)?.[1], n => { changer({ casque: CASQUES.find(c => c[1] === n)[0] }); if (prefs.casque === 'bt' && direct) { direct = null; afficher(); } panneauCalage(premiereFois); });
+  puces(corps, CASQUES.map(c => c[1]), CASQUES.find(c => c[0] === prefs.casque)?.[1], n => { changer({ casque: CASQUES.find(c => c[1] === n)[0], pasBt: n !== CASQUES[1][1] }); if (prefs.casque === 'bt' && direct) { direct = null; afficher(); } panneauCalage(premiereFois); });
   if (bt) {
     texte(corps, 'Avec le Bluetooth, le son arrive en retard. Je mesure ce retard avec ta voix, puis je recale chaque prise.');
+    if (deja === null) texte(corps, `Réglage de départ : <b>${Math.round(retardConnu() * 1000)} ms</b>. La mesure le rend plus précis.`);
     bouton(corps, 'Caler avec ma voix', 'or', () => calerVoix(premiereFois));
     if (deja !== null) texte(corps, `Réglage actuel : <b>${Math.round(deja * 1000)} ms</b>. Refais-le à chaque fois que tu reconnectes tes écouteurs.`);
   } else {
@@ -673,7 +682,7 @@ function panneauCalage(premiereFois) {
     if (!premiereFois) texte(corps, deja === null ? 'Pas encore mesuré.' : `Réglage actuel : <b>${Math.round(deja * 1000)} ms</b>. Refais-le si tu changes d'écouteurs.`);
     bouton(corps, 'Mesurer', 'or', () => lancerCalage(premiereFois));
   }
-  if (premiereFois) bouton(corps, 'Plus tard, j\'enregistre', '', () => { localStorage.setItem(CALE_VU(), 1); $('panneau').close(); commencer(); });
+  if (premiereFois) bouton(corps, bt ? 'Enregistrer avec ce réglage' : 'Plus tard, j\'enregistre', '', () => { localStorage.setItem(CALE_VU(), 1); $('panneau').close(); commencer(); });
   const m = document.createElement('div'); corps.append(m);
   micro.micros().then(l => {
     if (!m.isConnected || (l.length < 2 && !bt)) return;
@@ -682,6 +691,18 @@ function panneauCalage(premiereFois) {
     if (bt) texte(m, l.length > 1 ? 'Essaie d\'abord <b>le micro du téléphone</b> : ta voix sera plus nette. Si le son sort du téléphone au lieu de tes écouteurs, reviens sur Automatique.' : 'Le choix du micro apparaîtra ici après ta première mesure, si ton téléphone le permet.');
   });
   if (bt) texte(corps, 'Le monitoring reste coupé : en Bluetooth, tu t\'entendrais trop en retard.');
+}
+// Des écouteurs Bluetooth sont branchés alors que le mode filaire est choisi : les prises seraient en retard.
+function vuBluetooth(suite) {
+  direct = null; afficher(); const corps = ouvrirPanneau('Écouteurs Bluetooth'); $('fermer').textContent = 'Fermer';
+  texte(corps, 'Ils ajoutent un grand retard. Je le corrige pour que ta voix tombe sur la prod.');
+  bouton(corps, 'Régler maintenant', 'or', () => { changer({ casque: 'bt' }); if (lireCalage() === null) panneauCalage(true); else { $('panneau').close(); suite(); } });
+  bouton(corps, 'Je ne les utilise pas', '', () => { changer({ pasBt: true }); $('panneau').close(); suite(); });
+}
+// Après une nouvelle mesure, la dernière voix peut profiter du bon réglage.
+function proposerRecalage(corps, r) {
+  const v = projet.pistes.filter(p => p.genre === 'voix' && p.morceaux.length && p.cale !== undefined).at(-1); if (!v || Math.abs(r - v.cale - (v.ajust || 0)) < .015) return;
+  const b = bouton(corps, `Recaler aussi ${v.nom}`, '', () => { v.ajust = Math.round((r - v.cale) * 1000) / 1000; valider(); redessiner(); b.disabled = true; b.textContent = 'C\'est recalé'; });
 }
 async function calerVoix(premiereFois) {
   if (occupe) return; occupe = true; moteur.reveiller().catch(() => {});
@@ -692,7 +713,7 @@ async function calerVoix(premiereFois) {
   if (r === null) { const c = ouvrirPanneau('Pas réussi'); texte(c, erreur || 'Je n\'ai pas trouvé 5 « ta » réguliers. Parle plus fort, plus court, et bien sur le tic. Si tu n\'entendais pas les tics dans tes écouteurs, change de micro.'); bouton(c, 'Réessayer', 'or', () => calerVoix(premiereFois)); bouton(c, 'Changer de micro', '', () => panneauCalage(premiereFois)); return; }
   ecrireCalage(r); localStorage.setItem(CALE_VU(), 1);
   const c = ouvrirPanneau('C\'est calé'); texte(c, `Retard corrigé : <b>${Math.round(r * 1000)} ms</b>. Fais une prise courte pour vérifier.`); texte(c, 'Si ta voix est un peu à côté : touche la piste, puis <b>Calage</b>, et décale-la avec Plus tôt ou Plus tard. « Garder pour les prochaines prises » retient ton réglage.');
-  bouton(c, premiereFois ? 'Enregistrer ma voix' : 'Terminé', 'or', () => { $('panneau').close(); if (premiereFois) commencer(); });
+  proposerRecalage(c, r); bouton(c, premiereFois ? 'Enregistrer ma voix' : 'Terminé', 'or', () => { $('panneau').close(); if (premiereFois) commencer(); });
 }
 
 async function lancerCalage(premiereFois) {
@@ -724,13 +745,13 @@ async function lancerCalage(premiereFois) {
 // Dans les réglages d'une voix : la décaler à l'oreille.
 function reglageCalage(p, corps) {
   const l = document.createElement('div');
-  l.innerHTML = '<label class="reglage" for="dec">Voix en retard ou en avance<output></output></label><input id="dec" type="range" min="-300" max="300" step="5"><div class="actions"><button class="pilule">Plus tôt</button><button class="pilule">Plus tard</button></div><button class="pilule grand" hidden>Garder pour les prochaines prises</button>';
+  l.innerHTML = '<label class="reglage" for="dec">Voix en retard ou en avance<output></output></label><input id="dec" type="range" min="-600" max="600" step="5"><div class="actions"><button class="pilule">Plus tôt</button><button class="pilule">Plus tard</button><button class="pilule">Beaucoup plus tôt</button><button class="pilule">Beaucoup plus tard</button></div><button class="pilule grand" hidden>Garder pour les prochaines prises</button>';
   corps.append(l);
-  const r = l.querySelector('input'), [tot, tard, garder] = l.querySelectorAll('button');
+  const r = l.querySelector('input'), [tot, tard, tot2, tard2, garder] = l.querySelectorAll('button');
   const montrer = () => {
     const v = +r.value;
     l.querySelector('output').textContent = v ? `${Math.abs(v)} ms ${v > 0 ? 'plus tôt' : 'plus tard'}` : 'Calé';
-    r.style.setProperty('--v', (v + 300) / 6 + '%');
+    r.style.setProperty('--v', (v + 600) / 12 + '%');
     garder.hidden = !v;
   };
   const appliquer = () => { p.ajust = r.value / 1000; montrer(); redessiner(); valider(); if (moteur.joue()) lire(); };
@@ -738,15 +759,17 @@ function reglageCalage(p, corps) {
   r.oninput = montrer; r.onchange = appliquer;
   tot.onclick = () => { r.value = +r.value + 10; appliquer(); };
   tard.onclick = () => { r.value = +r.value - 10; appliquer(); };
+  tot2.onclick = () => { r.value = +r.value + 80; appliquer(); }; tard2.onclick = () => { r.value = +r.value - 80; appliquer(); };
+  l.insertAdjacentHTML('afterbegin', '<p>Lance la lecture. Si ta voix arrive <b>après</b> la prod, touche Plus tôt.</p>');
   garder.onclick = () => {
     moteur.contexte();
-    ecrireCalage(Math.max(0, (lireCalage() ?? moteur.retardEstime()) + (p.ajust || 0)));
+    const total = Math.max(0, (p.cale ?? filaire() ?? moteur.retardEstime()) + (p.ajust || 0)); ecrireCalage(total); localStorage.setItem(CALE_VU(), 1);
     // La prise intègre le réglage : elle ne bouge pas, et le curseur revient à zéro.
     for (const m of p.morceaux) m.debut -= p.ajust;
-    p.ajust = 0; r.value = 0; montrer(); redessiner(); valider();
+    p.cale = total; p.ajust = 0; r.value = 0; montrer(); redessiner(); valider();
     garder.hidden = false; garder.disabled = true; garder.textContent = 'C\'est noté';
   };
-  bouton(corps, 'Refaire la mesure avec les bips', '', () => panneauCalage(false));
+  bouton(corps, prefs.casque === 'bt' ? 'Refaire la mesure avec ma voix' : 'Refaire la mesure avec les bips', '', () => panneauCalage(false));
 }
 
 /* ---------- affichage ---------- */
@@ -1267,6 +1290,7 @@ function panneauDirect(p, niveau = direct ? direct.niveau : p ? p.accord || 'moy
       if (niveau) { await assurerCle(); valider(); }
       const m = await micro.ouvrirMicro();
       if (!go.isConnected || !$('panneau').open) return m.fermer();
+      if (!prefs.pasBt && await micro.bluetooth()) { m.fermer(); go.disabled = false; return vuBluetooth(() => panneauDirect(p, niveau)); }
       essai = m; garderEcran(true); m.surPerte = () => fin('Le micro s\'est coupé.');
       fuite = await micro.mesurerFuite(m);
       if (essai !== m) return;
