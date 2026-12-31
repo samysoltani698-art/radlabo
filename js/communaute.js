@@ -50,7 +50,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
 
   /* ---------- compte ---------- */
   function panneauInscription(google = false) {
-    const c = formulaire(google ? 'Dernière étape' : 'Rejoindre', google ? 'Entrer' : 'Créer mon compte', async () => {
+    const c = formulaire(google ? 'Dernière étape' : 'Créer un compte', google ? 'Entrer' : 'Créer mon compte', async () => {
       const invitation = lireCode(code.value); code.value = invitation;
       if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,18}[A-Za-z0-9]$/.test(pseudo.value.trim())) throw new serveur.Souci('Pseudo : 3 à 20 lettres ou chiffres, sans accent ni espace.');
       if (google) await serveur.appeler('rejoindre', { p_code: invitation, p_pseudo: pseudo.value.trim(), p_couleur: prefs.couleur });
@@ -59,6 +59,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
       codeRecu = ''; fermer(); await ouvrir(); dire('Bienvenue dans la communauté !', 3000);
     });
     const code = champ(c, 'Code d\'invitation', 'text', { value: codeRecu, autocomplete: 'off', autocapitalize: 'characters', className: 'majuscules' }); code.setAttribute('autocorrect', 'off');
+    if (!codeRecu) c.append(el('p', 'aide', 'Pas de code ? Demande une invitation à la personne qui t\'a parlé de Radlabo. Le studio, lui, marche sans compte.'));
     const pseudo = champ(c, 'Pseudo, visible par les membres', 'text', { value: prefs.nom.normalize('NFD').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20), autocomplete: 'username', maxLength: 20 });
     const mdp = !google && champ(c, 'Mot de passe, 8 caractères ou plus', 'password', { autocomplete: 'new-password', minLength: 8, maxLength: 60 });
     coche(c, 'J\'ai 15 ans ou plus et j\'accepte les règles.');
@@ -274,12 +275,12 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     if (!serveur.connecte()) {
       const b = el('div', 'bienvenue'); b.innerHTML = icone('bulle'); b.append(el('h2', 'grand-titre', 'La communauté'), el('p', 'vide', 'Partage tes sons, écoute ceux des autres, like et commente. Sur invitation pour l\'instant.')); page.append(b);
       const place = el('div'); page.append(place); serveur.googleActif().then(oui => { if (oui && place.isConnected) boutonGoogle(place, 'Continuer avec Google', { invitation: codeRecu }); });
-      bouton(page, 'J\'ai une invitation', 'or', () => panneauInscription()); bouton(page, 'Se connecter', '', panneauConnexion);
+      bouton(page, 'Créer un compte', 'or', () => panneauInscription()); bouton(page, 'Se connecter', '', panneauConnexion);
       const r = el('button', 'lien', 'Lire les règles'); r.onclick = () => panneauRegles(); page.append(r); return;
     }
     if (aFinir) {
       const b = el('div', 'bienvenue'); b.innerHTML = icone('bulle'); b.append(el('h2', 'grand-titre', 'Dernière étape'), el('p', 'vide', 'Google t\'a reconnu. Il te faut encore une invitation d\'un membre, une seule fois.')); page.append(b);
-      bouton(page, 'J\'ai une invitation', 'or', () => panneauInscription(true)); bouton(page, 'Se déconnecter', '', () => { serveur.sortir(); aFinir = false; afficher(); });
+      bouton(page, 'Entrer mon code', 'or', () => panneauInscription(true)); bouton(page, 'Se déconnecter', '', () => { serveur.sortir(); aFinir = false; afficher(); });
       const e = bouton(page, 'Effacer ce compte', 'lien', null); confirmer(e, 'Appuie encore pour effacer', async () => { await serveur.supprimerCompte(); aFinir = false; afficher(); dire('Compte effacé.', 2500); }); return;
     }
     const h = el('div', 'titre'), c = el('button', 'rond-compte'); h.append(el('h2', 'grand-titre', 'Communauté'), c); page.append(h);
