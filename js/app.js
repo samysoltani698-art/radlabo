@@ -265,7 +265,7 @@ async function pageProfil(liste) {
   choix(e, 'Décompte', 'decompte', [[1, 'Court'], [2, 'Long']]);
   choix(e, 'Métronome pendant la prise', 'metro', [[false, 'Non'], [true, 'Oui']]);
   choix(e, 'Autotune sur mes nouvelles prises', 'accord', NOMS_NIVEAUX.map(([v, nom]) => [v, v ? nom : 'Non']));
-  const mesure = lireCalage(); ligne(e, 'Calage de la voix', mesure === null ? 'À mesurer' : Math.round(mesure * 1000) + ' ms', () => panneauCalage(false));
+  const mesure = lireCalage(); ligne(e, 'Mes écouteurs', mesure === null ? 'À mesurer' : Math.round(mesure * 1000) + ' ms', () => panneauCalage(false));
 
   const s = groupe('Mes sons');
   ligne(s, 'Tout sauvegarder dans un fichier', liste.length ? '' : 'Rien à sauvegarder', () => liste.length && archiver(liste, 'Radlabo sauvegarde ' + new Date().toLocaleDateString('fr-FR').replace(/\//g, '-')));
@@ -327,7 +327,7 @@ function panneauEffacer() {
   const b = bouton(corps, 'Tout effacer', 'danger', async () => {
     if (!b.classList.contains('sur')) { b.classList.add('sur'); b.textContent = 'Appuie encore pour confirmer'; return; }
     try { await stockage.toutEffacer(); } catch { return dire('Impossible d\'effacer. Réessaie.'); }
-    communaute?.sortir(); oublier(); for (const k of ['radlabo-calage', 'radlabo-calage-vu', 'radlabo-taille']) localStorage.removeItem(k);
+    communaute?.sortir(); oublier(); for (const k of ['radlabo-calage', 'radlabo-calage-vu', 'radlabo-calage-bt', 'radlabo-calage-bt-vu', 'radlabo-taille']) localStorage.removeItem(k);
     direct = null; $('panneau').close(); allerVue('accueil'); dire('Tout est effacé.', 3000);
   });
 }
@@ -432,8 +432,9 @@ function finDeplacement() { if (reprendre) { reprendre = false; lire(); } }
 
 /* ---------- enregistrement ---------- */
 const TEMPS = .8; // durée d'un temps du décompte, en secondes
-const lireCalage = () => { const v = localStorage.getItem('radlabo-calage'); return v === null ? null : +v; };
-const ecrireCalage = v => localStorage.setItem('radlabo-calage', v);
+const CALE = () => (prefs.casque === 'bt' ? 'radlabo-calage-bt' : 'radlabo-calage'), CALE_VU = () => CALE() + '-vu'; // le Bluetooth a son propre retard
+const lireCalage = () => { const v = localStorage.getItem(CALE()); return v === null ? null : +v; };
+const ecrireCalage = v => localStorage.setItem(CALE(), v);
 let veille;
 async function garderEcran(oui) {
   try { if (oui) veille = await navigator.wakeLock?.request('screen'); else { await veille?.release(); veille = null; } } catch {}
@@ -449,7 +450,7 @@ function enregistrer() {
   if (prise) return finirPrise();
   if (occupe) return;
   if (projet.pistes.length >= PISTES_MAX && !pisteArmee()) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
-  if (!localStorage.getItem('radlabo-calage-vu')) return panneauCalage(true);
+  if (!localStorage.getItem(CALE_VU())) return panneauCalage(true);
   commencer();
 }
 
@@ -500,7 +501,7 @@ async function commencer() {
   if (prise !== p) return p.micro.fermer(); // annulé pendant la demande d'autorisation
   garderEcran(true);
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
-  p.retard = lireCalage() ?? moteur.retardEstime();
+  p.retard = lireCalage() ?? (prefs.casque === 'bt' ? Math.max(.25, moteur.retardEstime()) : moteur.retardEstime());
   if (prefs.accord && !cible) p.piste.accord = prefs.accord;
   if (prefs.metro && projet.tempo && !metro) { p.metro = metro = true; reglerMetro(); }
   if (direct) {
@@ -656,15 +657,42 @@ function bouton(corps, texte, classe, action) {
 }
 function texte(corps, html) { const p = document.createElement('p'); p.innerHTML = html; corps.append(p); return p; }
 
+const CASQUES = [['', 'Filaires'], ['bt', 'AirPods / Bluetooth'], ['hp', 'Sans écouteurs']];
 function panneauCalage(premiereFois) {
   if (occupe) return;
   pause();
-  const corps = ouvrirPanneau(premiereFois ? 'Avant ta première prise' : 'Calage de la voix'), deja = lireCalage();
-  texte(corps, 'Ton appareil a un petit retard. Je le mesure avec 5 bips, pour que ta voix tombe pile sur la prod.');
-  texte(corps, '<b>Sans écouteurs :</b> monte le son, au calme.<br><b>Avec écouteurs :</b> colle un écouteur au micro.');
-  if (!premiereFois) texte(corps, deja === null ? 'Pas encore mesuré.' : `Réglage actuel : <b>${Math.round(deja * 1000)} ms</b>. Refais-le si tu changes d'écouteurs.`);
-  bouton(corps, 'Mesurer', 'or', () => lancerCalage(premiereFois));
-  if (premiereFois) bouton(corps, 'Plus tard, j\'enregistre', '', () => { localStorage.setItem('radlabo-calage-vu', 1); $('panneau').close(); commencer(); });
+  const corps = ouvrirPanneau(premiereFois ? 'Avant ta première prise' : 'Mes écouteurs'), deja = lireCalage(), bt = prefs.casque === 'bt'; $('fermer').textContent = 'Fermer';
+  puces(corps, CASQUES.map(c => c[1]), CASQUES.find(c => c[0] === prefs.casque)?.[1], n => { changer({ casque: CASQUES.find(c => c[1] === n)[0] }); if (prefs.casque === 'bt' && direct) { direct = null; afficher(); } panneauCalage(premiereFois); });
+  if (bt) {
+    texte(corps, 'Avec le Bluetooth, le son arrive en retard. Je mesure ce retard avec ta voix, puis je recale chaque prise.');
+    bouton(corps, 'Caler avec ma voix', 'or', () => calerVoix(premiereFois));
+    if (deja !== null) texte(corps, `Réglage actuel : <b>${Math.round(deja * 1000)} ms</b>. Refais-le à chaque fois que tu reconnectes tes écouteurs.`);
+  } else {
+    texte(corps, 'Ton appareil a un petit retard. Je le mesure avec 5 bips, pour que ta voix tombe pile sur la prod.');
+    texte(corps, prefs.casque === 'hp' ? 'Monte le son et mets-toi au calme.' : '<b>Sans écouteurs :</b> monte le son, au calme.<br><b>Avec écouteurs :</b> colle un écouteur au micro.');
+    if (!premiereFois) texte(corps, deja === null ? 'Pas encore mesuré.' : `Réglage actuel : <b>${Math.round(deja * 1000)} ms</b>. Refais-le si tu changes d'écouteurs.`);
+    bouton(corps, 'Mesurer', 'or', () => lancerCalage(premiereFois));
+  }
+  if (premiereFois) bouton(corps, 'Plus tard, j\'enregistre', '', () => { localStorage.setItem(CALE_VU(), 1); $('panneau').close(); commencer(); });
+  const m = document.createElement('div'); corps.append(m);
+  micro.micros().then(l => {
+    if (!m.isConnected || (l.length < 2 && !bt)) return;
+    texte(m, '<b>Quel micro ?</b>'); const noms = ['Automatique', ...new Set(l.map(x => x.nom))];
+    if (l.length > 1) puces(m, noms, noms.includes(prefs.micro) ? prefs.micro : 'Automatique', n => { changer({ micro: n === 'Automatique' ? '' : n }); panneauCalage(premiereFois); });
+    if (bt) texte(m, l.length > 1 ? 'Essaie d\'abord <b>le micro du téléphone</b> : ta voix sera plus nette. Si le son sort du téléphone au lieu de tes écouteurs, reviens sur Automatique.' : 'Le choix du micro apparaîtra ici après ta première mesure, si ton téléphone le permet.');
+  });
+  if (bt) texte(corps, 'Le monitoring reste coupé : en Bluetooth, tu t\'entendrais trop en retard.');
+}
+async function calerVoix(premiereFois) {
+  if (occupe) return; occupe = true; moteur.reveiller().catch(() => {});
+  const corps = ouvrirPanneau('Dis « ta » sur chaque tic'), arret = {}, stop = () => { arret.oui = true; }; $('fermer').textContent = 'Annuler'; $('panneau').addEventListener('close', stop, { once: true });
+  const g = document.createElement('div'); g.className = 'compte-tic'; g.textContent = '…'; corps.append(g); texte(corps, 'Garde tes écouteurs dans les oreilles. Écoute 4 tics, puis dis « ta » fort et court, <b>pile en même temps</b> que les 8 suivants.');
+  let r = null, erreur; try { r = await micro.mesurerVoix(i => { g.textContent = i < micro.AVANT ? 'Écoute ' + (i + 1) : 'Ta ! ' + (i - micro.AVANT + 1); g.classList.toggle('go', i >= micro.AVANT); }, arret); } catch (e) { erreur = erreurMicro(e); }
+  occupe = false; $('panneau').removeEventListener('close', stop); if (arret.oui) return;
+  if (r === null) { const c = ouvrirPanneau('Pas réussi'); texte(c, erreur || 'Je n\'ai pas trouvé 5 « ta » réguliers. Parle plus fort, plus court, et bien sur le tic. Si tu n\'entendais pas les tics dans tes écouteurs, change de micro.'); bouton(c, 'Réessayer', 'or', () => calerVoix(premiereFois)); bouton(c, 'Changer de micro', '', () => panneauCalage(premiereFois)); return; }
+  ecrireCalage(r); localStorage.setItem(CALE_VU(), 1);
+  const c = ouvrirPanneau('C\'est calé'); texte(c, `Retard corrigé : <b>${Math.round(r * 1000)} ms</b>. Fais une prise courte pour vérifier.`); texte(c, 'Si ta voix est un peu à côté : touche la piste, puis <b>Calage</b>, et décale-la avec Plus tôt ou Plus tard. « Garder pour les prochaines prises » retient ton réglage.');
+  bouton(c, premiereFois ? 'Enregistrer ma voix' : 'Terminé', 'or', () => { $('panneau').close(); if (premiereFois) commencer(); });
 }
 
 async function lancerCalage(premiereFois) {
@@ -678,7 +706,7 @@ async function lancerCalage(premiereFois) {
   try { retard = await micro.mesurerRetard(n => corps.querySelector(`.points i:nth-child(${n})`)?.classList.add('vu')); }
   catch (e) { erreur = erreurMicro(e); }
   occupe = false;
-  if (!$('panneau').open) { if (retard !== null) { ecrireCalage(retard); localStorage.setItem('radlabo-calage-vu', 1); } return; }
+  if (!$('panneau').open) { if (retard !== null) { ecrireCalage(retard); localStorage.setItem(CALE_VU(), 1); } return; }
   if (retard === null) {
     ouvrirPanneau('Pas réussi');
     texte(corps, erreur || 'Je n\'ai pas bien entendu les bips. Monte le volume, rapproche l\'écouteur du micro, et évite le bruit.');
@@ -686,7 +714,7 @@ async function lancerCalage(premiereFois) {
     if (premiereFois && !erreur) bouton(corps, 'Enregistrer quand même', '', () => { $('panneau').close(); commencer(); });
     return;
   }
-  ecrireCalage(retard); localStorage.setItem('radlabo-calage-vu', 1);
+  ecrireCalage(retard); localStorage.setItem(CALE_VU(), 1);
   ouvrirPanneau('C\'est calé');
   texte(corps, `Retard corrigé : <b>${Math.round(retard * 1000)} ms</b>. Les prochaines prises seront calées toutes seules.`);
   texte(corps, 'Sans écouteurs, baisse un peu le son pendant la prise : le micro captera moins la prod.');
@@ -733,7 +761,7 @@ function afficher() {
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
   const uneVoix = projet.pistes.some(p => p.genre === 'voix'); // le calage reste dans les réglages de la voix
-  $('accorder').hidden = !uneVoix; $('calage').hidden = uneVoix;
+  $('accorder').hidden = !uneVoix; 
   $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
@@ -1219,11 +1247,12 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => {
 });
 const retourActuel = () => ({ volume: prefs.retour / 100, reverb: prefs.espace / 100 });
 function panneauDirect(p, niveau = direct ? direct.niveau : p ? p.accord || 'moyen' : '') { // monitoring : sans p, on part de la voix nue
+  if (prefs.casque === 'bt') { const c = ouvrirPanneau('Monitoring'); texte(c, 'Tu as choisi des écouteurs <b>Bluetooth</b>. Ta voix te reviendrait trop en retard pour chanter : c\'est la technologie Bluetooth, pas l\'appli.'); texte(c, '<b>Astuce :</b> garde un seul écouteur et laisse l\'autre oreille libre. Tu entends la prod et ta vraie voix, sans aucun retard.'); return bouton(c, 'Changer d\'écouteurs', 'or', () => panneauCalage(false)); }
   const corps = ouvrirPanneau('Monitoring'), mesure = lireCalage(); $('fermer').textContent = 'Fermer'; $('panneau').dataset.direct = 1;
   $('ecouter').hidden = !duree(); boucler = true;
   texte(corps, 'Entends ta voix dans tes écouteurs <b>pendant</b> que tu enregistres. Il faut des <b>écouteurs filaires</b> : au haut-parleur ça siffle, et en Bluetooth le retard est trop grand.');
   const ms = mesure === null ? null : Math.round((mesure + CALCUL) * 1000), d = document.createElement('div'); d.className = 'retard';
-  if (ms === null) d.innerHTML = '<b>?</b><span>Fais d\'abord la mesure avec les bips (bouton Calage).</span>';
+  if (ms === null) d.innerHTML = '<b>?</b><span>Fais d\'abord la mesure avec les bips (bouton Écouteurs).</span>';
   else { d.dataset.v = ms <= 40 ? 'bon' : ms <= 65 ? 'moyen' : 'long'; d.innerHTML = `<b>${ms} ms</b><span>${ms <= 40 ? 'Retard faible : ça devrait être confortable.' : ms <= 65 ? 'Retard sensible : tu entendras un léger écho.' : 'Retard long : ta voix te reviendra en écho. Si ça gêne, coupe le monitoring et enlève un écouteur : c\'est ce que font beaucoup de chanteurs.'}</span>`; }
   corps.append(d);
   const vu = document.createElement('div'); vu.className = 'vu'; vu.innerHTML = '<span>Micro</span><i><b></b></i><em></em>'; vu.hidden = true; corps.append(vu);

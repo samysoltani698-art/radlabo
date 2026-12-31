@@ -36,7 +36,7 @@ await p.evaluate(async () => {
   await s.ecrire('projets', { id: 'essai', version: 3, nom: 'Essai', texte: '', pistes: [{ id: 'p', genre: 'prod', nom: 'Ma prod', volume: .8, muet: false, morceaux: m('sp', 12) }, { id: 'v', genre: 'voix', nom: 'Voix 1', volume: 1, muet: false, plage: [0, voix.length / T], morceaux: m('sv', voix.length / T) }] });
   localStorage.setItem('radlabo-ouvert', 'essai');
 });
-await p.reload(); await p.waitForSelector('.piste.voix'); await p.waitForTimeout(400); assert(await p.isHidden('#calage')); await vue('e7-studio');
+await p.reload(); await p.waitForSelector('.piste.voix'); await p.waitForTimeout(400); assert(await p.isVisible('#calage')); await vue('e7-studio');
 const projet = async () => { await p.waitForTimeout(400); return p.evaluate(async () => (await import('./js/stockage.js')).lire('projets', 'essai')); };
 const pret = () => p.waitForFunction(() => !document.querySelector('.etat')?.textContent.includes('Je règle'), null, { timeout: 15000 });
 const exporter = async nom => { await p.tap('#exporter'); await p.click('.formats .wav'); await p.waitForSelector('text=C\'est prêt', { timeout: 30000 }); const [d] = await Promise.all([p.waitForEvent('download'), p.click('text=Télécharger')]); await d.saveAs(fic(nom)); await p.click('#fermer'); const b = execFileSync('ffmpeg', ['-v', 'error', '-i', fic(nom), '-f', 'f32le', '-ac', '1', '-ar', '44100', '-'], { maxBuffer: 1 << 28 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };

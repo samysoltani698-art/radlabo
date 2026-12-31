@@ -1,15 +1,21 @@
 // Micro : capture calée sur l'horloge audio, mesure du retard, fichiers WAV.
+import { prefs } from './preferences.js';
 import { contexte, reveiller, session, sortieDirecte } from './moteur.js';
 
 const modules = new WeakMap(), directs = new WeakMap();
 
+// Les micros disponibles. Leur nom n'est donné par le téléphone qu'une fois l'autorisation accordée.
+export async function micros() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.label && d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => ({ id: d.deviceId, nom: d.label })); } catch { return []; }
+}
+
 // Renvoie { debut (s), blocs, taux, surBloc, surPerte, fermer }.
 export async function ouvrirMicro() {
   session('play-and-record');
-  let flux;
+  let flux; const choisi = prefs.micro && (await micros()).find(m => m.nom === prefs.micro)?.id;
   try {
     // Sans les traitements « appel téléphonique », qui abîment le chant.
-    flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, ...(choisi ? { deviceId: { ideal: choisi } } : {}) } });
     await reveiller();
     const ac = contexte();
     if (!modules.has(ac)) modules.set(ac, ac.audioWorklet.addModule(new URL('./capture.worklet.js', import.meta.url)));
@@ -134,6 +140,32 @@ export async function mesurerRetard(surBip) {
     const milieu = retards[retards.length >> 1];
     // Il faut au moins 3 bips d'accord entre eux, sinon la mesure n'est pas fiable.
     return retards.filter(r => Math.abs(r - milieu) < .006).length >= 3 ? milieu : null;
+  } finally { micro.fermer(); }
+}
+
+// Calage à la voix : on dit « ta » sur chaque tic. Le retard trouvé comprend tout : les écouteurs Bluetooth et le micro.
+export const TICS = 12, AVANT = 4, PAS_TIC = .75;
+export function chercherTa(son, taux, prevus) { // prevus : instants des tics, en secondes dans son
+  const h = Math.round(taux * .002), env = new Float32Array(Math.floor(son.length / h)); let bas = 0;
+  for (let i = 0; i < env.length; i++) { let s = 0; for (let j = 0; j < h; j++) { const v = son[i * h + j]; bas += .02 * (v - bas); s = Math.max(s, Math.abs(v - bas)); } env[i] = s; }
+  const fond = [...env].sort((a, b) => a - b)[env.length >> 2] || 0, r = [];
+  for (const t of prevus) {
+    const a = Math.max(0, Math.round((t - .08) * taux / h)), b = Math.min(env.length, Math.round((t + PAS_TIC - .1) * taux / h)); let max = 0; for (let i = a; i < b; i++) max = Math.max(max, env[i]);
+    if (max < Math.max(fond * 5, 3e-4)) continue;
+    let i = a; while (env[i] < max * .3) i++; r.push(i * h / taux - t);
+  }
+  r.sort((a, b) => a - b); const milieu = r[r.length >> 1], bons = r.filter(v => Math.abs(v - milieu) < .07);
+  return bons.length >= 5 && milieu > -.05 ? Math.max(0, bons.reduce((a, b) => a + b, 0) / bons.length) : null;
+}
+export async function mesurerVoix(surTic, arret = {}) {
+  const micro = await ouvrirMicro();
+  try {
+    const ac = contexte(), taux = ac.sampleRate; await attendre(.8); // les écouteurs Bluetooth changent de mode quand le micro s'ouvre
+    const t0 = ac.currentTime + .2;
+    for (let i = 0; i < TICS; i++) { const o = ac.createOscillator(), g = ac.createGain(), t = t0 + i * PAS_TIC; o.frequency.value = i % 4 ? 1000 : 1500; g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + .05); o.connect(g).connect(sortieDirecte()); o.start(t); o.stop(t + .06); }
+    for (let i = 0; i < TICS; i++) { await attendre(Math.max(0, t0 + i * PAS_TIC - ac.currentTime)); if (arret.oui) return null; surTic?.(i); }
+    await attendre(PAS_TIC); if (micro.debut === null) return null;
+    return chercherTa(assembler(micro.blocs), taux, Array.from({ length: TICS - AVANT }, (_, i) => t0 + (i + AVANT) * PAS_TIC - micro.debut));
   } finally { micro.fermer(); }
 }
 
