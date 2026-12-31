@@ -24,7 +24,7 @@ import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
 import * as montage from './montage.js';
 import { dessinerCadran, resumer, brancherCadran } from './cadran.js';
-import { preparerInstallation, preparerMisesAJour } from './installation.js';
+import { panneauPartage, preparerInstallation, preparerMisesAJour } from './installation.js';
 
 const $ = id => document.getElementById(id);
 const PISTES_MAX = 16;
@@ -275,6 +275,7 @@ async function pageProfil(liste) {
   const place = ligne(s, 'Place utilisée', '…', panneauDonnees);
   const a = groupe('Radlabo');
   if (!$('installer').hidden) ligne(a, 'Installer l\'application', '', () => $('installer').click());
+  ligne(a, 'Partager Radlabo', '', () => panneauPartage({ ouvrirPanneau, bouton, texte, dire }));
   ligne(a, 'Confidentialité', '', panneauConfidentialite);
   const version = ligne(a, 'Version', '…', async () => { try { const x = await navigator.serviceWorker?.getRegistration(); await x?.update(); setTimeout(() => dire($('maj').hidden ? 'Tu as la dernière version.' : 'Nouvelle version prête, en haut de l\'écran.', 3000), 1200); } catch { dire('Impossible de vérifier sans Internet.'); } });
   ligne(a, 'Tout effacer', '', panneauEffacer, 'danger');
@@ -1965,7 +1966,7 @@ $('decouvrir').hidden = prefs.visite === 'vue'; $('decouvrir').children[0].oncli
 moteur.surInterruption(() => {
   if (prise) { finirPrise('Enregistrement arrêté par ton appareil. Ta prise est gardée.'); return; }
   pause(); dire('Lecture mise en pause par ton appareil.'); });
-preparerInstallation(ouvrirPanneau);
+preparerInstallation(ouvrirPanneau, dire);
 preparerMisesAJour(async () => { if (aGarder()) await sauverVite(); });
 const dernierOuvert = localStorage.getItem('radlabo-ouvert') ?? 'courant';
 if (dernierOuvert) document.body.classList.add('ouverture');

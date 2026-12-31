@@ -10,7 +10,7 @@ const minutes = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padSt
 
 export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, texte, quand, projets, choisirProjet, voir, debloquer, onglet, libre }) {
   let nouveautes = null, veille = 0; // null : le serveur ne sait pas encore les compter
-  let moi = null, genre = 'son', liste = [], fini = false, tour = 0, liens = new Map(), encours = null, codeRecu = '', aFinir = false, retour = serveur.lireRetour(); // aFinir : connecté avec Google, mais pas encore membre
+  let moi = null, genre = 'son', liste = [], fini = false, dernier = null, tour = 0, liens = new Map(), encours = null, codeRecu = '', aFinir = false, retour = serveur.lireRetour(); // aFinir : connecté avec Google, mais pas encore membre
   const audio = new Audio(); audio.preload = 'none';
 
   /* ---------- outils ---------- */
@@ -21,6 +21,13 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     try { return await action(); }
     catch (e) { if (!(e instanceof serveur.Souci)) console.warn(e); const m = e instanceof serveur.Souci ? e.message : 'Ça n\'a pas marché. Réessaie.'; dire(m, 4500); montrer?.(m); if (!serveur.connecte() && moi) { moi = null; afficher(); } }
     finally { b.disabled = false; }
+  }
+  // Bloquer se fait sur cet appareil : la personne n'est pas prévenue, ses publications et commentaires disparaissent.
+  const visible = x => !(x.auteur in prefs.bloques) && !Object.values(prefs.bloques).includes(x.pseudo);
+  function bloquer(c, x) { confirmer(bouton(c, 'Bloquer ' + x.pseudo, 'danger', null), 'Ne plus voir ' + x.pseudo + ' ?', async () => { changer({ bloques: { ...prefs.bloques, [x.auteur]: x.pseudo } }); if (encours && !visible(encours.p)) arreter(); fermer(); charger(); dire(x.pseudo + ' est bloqué. Pour changer d\'avis : ton rond, en haut.', 4000); }); }
+  function panneauBloques() {
+    const c = ouvrirPanneau('Personnes bloquées'), l = Object.entries(prefs.bloques); texte(c, l.length ? 'Tu ne vois plus leurs publications ni leurs commentaires sur cet appareil. Elles peuvent encore voir les tiens.' : 'Personne n\'est bloqué.');
+    for (const [id, pseudo] of l) bouton(c, 'Débloquer ' + pseudo, '', () => { const b = { ...prefs.bloques }; delete b[id]; changer({ bloques: b }); panneauBloques(); charger(); });
   }
   const avatar = (x, action) => { const a = el(action ? 'button' : 'span', 'avatar', [...x.pseudo][0].toUpperCase()); a.style.background = COULEURS[x.couleur] || COULEURS[0]; if (action) { a.setAttribute('aria-label', 'Profil de ' + x.pseudo); a.onclick = action; } return a; };
   // Les codes font 10 caractères et n'utilisent jamais 0, 1, O, I ni L : on repère l'erreur avant d'appeler le serveur.
@@ -90,7 +97,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     texte(c, '<b>Partage ce que tu as le droit de partager.</b> Tes créations, ou une prod dont l\'auteur est d\'accord.');
     texte(c, '<b>Respecte les autres.</b> Critique un son, jamais une personne. Pas d\'insultes, de haine ni de contenu sexuel.');
     texte(c, '<b>Protège ta vie privée.</b> Ne publie ni adresse, ni numéro, ni mot de passe.');
-    texte(c, '<b>Signale ce qui ne va pas</b> avec le bouton ⋯. L\'administrateur peut retirer une publication ou suspendre un compte.');
+    texte(c, '<b>Signale ce qui ne va pas</b> avec le bouton ⋯. Tu peux aussi y bloquer quelqu\'un. L\'administrateur peut retirer une publication ou suspendre un compte.');
     texte(c, 'Il faut avoir <b>15 ans ou plus</b>. Les membres voient ton pseudo, tes sons, tes messages et tes commentaires. Tu peux tout supprimer quand tu veux.');
     if (retour) bouton(c, 'Retour', 'or', retour);
   }
@@ -104,6 +111,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     bouton(c, 'Mes publications', '', e => agir(e.currentTarget, () => panneauProfil(moi.id)));
     if (!moi.google && await serveur.googleActif()) boutonGoogle(c, 'Relier mon compte Google', { lier: true });
     if (moi.google) texte(c, 'Relié à ton compte Google.');
+    if (Object.keys(prefs.bloques).length) bouton(c, 'Personnes bloquées', '', panneauBloques);
     bouton(c, 'Les règles', '', () => panneauRegles(panneauCompte));
     bouton(c, 'Se déconnecter', '', () => { serveur.sortir(); moi = null; nouveautes = null; pastilles(); fermer(); arreter(); afficher(); });
     const s = bouton(c, 'Supprimer mon compte', 'danger', null);
@@ -195,7 +203,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   async function retirer(p) { if (p.fichier) await serveur.effacerFichiers([p.fichier]); await serveur.appeler('supprimer_publication', { p_id: p.id }); if (encours?.p.id === p.id) arreter(); }
   function options(p) {
     const c = ouvrirPanneau(p.auteur === moi.id ? 'Ma publication' : 'Publication de ' + p.pseudo);
-    if (p.auteur !== moi.id) bouton(c, 'Signaler', '', () => signaler({ p_publication: p.id, p_commentaire: null }));
+    if (p.auteur !== moi.id) bouton(c, 'Signaler', '', () => { signaler({ p_publication: p.id, p_commentaire: null }); }), bloquer(c, p);
     if (p.auteur === moi.id || moi.admin) confirmer(bouton(c, 'Supprimer', 'danger', null), 'Supprimer pour toujours ?', async () => { await retirer(p); fermer(); charger(); dire('Publication supprimée.', 2500); });
   }
   function signaler(cible) {
@@ -205,9 +213,9 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   async function panneauCommentaires(p) {
     const l = await serveur.appeler('commentaires', { p_id: p.id }), c = ouvrirPanneau('Commentaires'), f = el('form', 'ecrire'), i = el('input'), b = el('button', 'pilule or', 'Envoyer'); p.commentaires = l.length; p.peindre?.();
     if (!l.length) texte(c, 'Aucun commentaire. Lance la discussion !');
-    for (const x of l) {
+    for (const x of l.filter(visible)) {
       const d = el('div', 'membre'), n = el('div'), o = el('button', 'plus', '⋯'); n.append(el('small', '', `${x.pseudo} · ${quand(x.cree)}`), el('p', '', x.texte)); d.append(avatar(x), n, o); c.append(d); o.setAttribute('aria-label', 'Options du commentaire');
-      o.onclick = () => { const q = ouvrirPanneau('Commentaire'); if (x.auteur !== moi.id) bouton(q, 'Signaler', '', () => signaler({ p_publication: null, p_commentaire: x.id })); if (x.auteur === moi.id || moi.admin) bouton(q, 'Supprimer', 'danger', e => agir(e.currentTarget, async () => { await serveur.appeler('supprimer_commentaire', { p_id: x.id }); await panneauCommentaires(p); })); bouton(q, 'Retour', '', e => agir(e.currentTarget, () => panneauCommentaires(p))); };
+      o.onclick = () => { const q = ouvrirPanneau('Commentaire'); if (x.auteur !== moi.id) bouton(q, 'Signaler', '', () => { signaler({ p_publication: null, p_commentaire: x.id }); }), bloquer(q, x); if (x.auteur === moi.id || moi.admin) bouton(q, 'Supprimer', 'danger', e => agir(e.currentTarget, async () => { await serveur.appeler('supprimer_commentaire', { p_id: x.id }); await panneauCommentaires(p); })); bouton(q, 'Retour', '', e => agir(e.currentTarget, () => panneauCommentaires(p))); };
     }
     Object.assign(i, { type: 'text', maxLength: 500, required: true, placeholder: 'Ton commentaire', enterKeyHint: 'send', autocomplete: 'off' }); i.setAttribute('aria-label', 'Ton commentaire');
     f.append(i, b); c.append(f); f.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (t) agir(b, async () => { await serveur.appeler('commenter', { p_id: p.id, p_texte: t }); await panneauCommentaires(p); }); };
@@ -258,12 +266,12 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     const n = ++tour, f = page.querySelector('.fil'); if (!f) return;
     if (!suite) { liste = []; fini = false; if (!f.children.length) f.append(el('p', 'vide', 'Chargement…')); }
     try {
-      const l = await serveur.appeler('fil', { p_genre: genre, p_avant: suite ? liste.at(-1).cree : null }), m = await serveur.adresses(l.filter(p => p.fichier).map(p => p.fichier));
+      const l = await serveur.appeler('fil', { p_genre: genre, p_avant: suite ? dernier : null }), m = await serveur.adresses(l.filter(p => p.fichier).map(p => p.fichier));
       if (n !== tour || !f.isConnected) return;
       for (const [k, v] of m) liens.set(k, v);
       if (!suite) f.textContent = ''; f.querySelector('.encore')?.remove();
-      const ajout = l; liste.push(...ajout); fini = l.length < 15; f.append(...ajout.map(p => carte(p, liste)));
-      if (!liste.length) f.append(el('p', 'vide', genre === 'son' ? 'Aucun son pour l\'instant. Publie le premier !' : 'Aucune discussion pour l\'instant. Lance la première !'));
+      const ajout = l.filter(visible); dernier = l.at(-1)?.cree || null; liste.push(...ajout); fini = l.length < 15; f.append(...ajout.map(p => carte(p, liste)));
+      if (!liste.length && fini) f.append(el('p', 'vide', genre === 'son' ? 'Aucun son pour l\'instant. Publie le premier !' : 'Aucune discussion pour l\'instant. Lance la première !'));
       if (!fini) { const b = bouton(f, 'Voir plus', 'encore', () => agir(b, () => charger(true))); }
       marquer();
     } catch (e) {
@@ -313,7 +321,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   async function panneauActivite() {
     const l = await serveur.appeler('activite'), c = ouvrirPanneau('Activité'); nouveautes = 0; pastilles();
     if (!l.length) texte(c, 'Rien pour l\'instant. Les likes et commentaires reçus s\'afficheront ici.');
-    for (const x of l) {
+    for (const x of l.filter(visible)) {
       const b = el('button', 'recu' + (x.nouveau ? ' nouveau' : '')), n = el('span'), p = liste.find(y => y.id === x.publication) || { id: x.publication };
       n.append(el('b', '', `${x.pseudo} ${x.genre === 'like' ? 'aime' : 'a commenté'}`), el('span', '', x.genre === 'like' ? x.texte : x.dit), el('small', '', quand(x.cree))); b.append(avatar(x), n); b.onclick = () => agir(b, () => panneauCommentaires(p)); c.append(b);
     }

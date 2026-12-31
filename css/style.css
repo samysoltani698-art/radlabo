@@ -360,3 +360,4 @@ body:not(.studio) #message{bottom:calc(84px + var(--bas))}
 .boucles .batterie [aria-pressed=true]{background:#7fd6d0}.boucles .basse [aria-pressed=true]{background:#ff9d6b}.boucles .accords [aria-pressed=true]{background:#c6de6a}.boucles .bas{position:sticky;bottom:calc(-24px - var(--bas));margin:12px -20px calc(-24px - var(--bas));padding:10px 20px calc(16px + var(--bas));background:var(--sapin)}
 @media(max-height:760px){.boucles .styles button{min-height:46px}#panneau-corps.boucles h3{margin-top:9px;font-size:14px;line-height:1.15}.boucles .styles{margin-top:4px}.boucles .puces{margin-top:4px}.boucles .bas{padding-top:8px}}
 @media(max-height:520px){.boucles .bas{position:static}}
+.qr{display:block;width:min(200px,60vw);margin:16px auto;border-radius:18px}
