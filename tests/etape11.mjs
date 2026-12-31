@@ -1,0 +1,23 @@
+// Étape 11 : connexion avec Google (simulée).
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { chromium, etat, serveur, url, vues } from './outils.mjs';
+import { adresse, base, etat as distant, installer, serveur as faux } from './faux-supabase.mjs';
+const ok = t => console.log('✓', t), code = Object.values(await installer())[0];
+etat.communaute = { url: adresse, cle: 'cle-publique' };
+const nav = await chromium.launch(), erreurs = [];
+const ouvrir = async (hash = '') => { const c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }), p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => erreurs.push(e.stack)); await p.goto(url + hash); await p.waitForTimeout(300); return p; };
+const aller = p => p.click('#menu [data-vue=communaute]'), dit = (p, t) => p.waitForFunction(t => document.getElementById('message').classList.contains('vu') && document.getElementById('message-texte').textContent.includes(t), t);
+const a = await ouvrir(); await aller(a); await a.waitForTimeout(300); assert.equal(await a.locator('.google').count(), 0); ok('pas de bouton tant que Google n\'est pas activé');
+await a.click('text=J\'ai une invitation'); await a.fill('#panneau input >> nth=0', code); await a.fill('#panneau input >> nth=1', 'Chef'); await a.fill('#panneau input[type=password]', 'motdepasse1'); await a.check('#panneau input[type=checkbox]'); await a.click('#panneau .or'); await dit(a, 'Bienvenue');
+/* relier le compte existant */
+distant.google = 'chef@g'; await a.reload(); await a.waitForTimeout(300); await aller(a); await a.waitForSelector('.rond-compte .avatar'); distant.liaison = false; await a.click('.rond-compte'); await a.click('.google'); await dit(a, 'Allow manual linking'); distant.liaison = true; await a.click('.google'); await a.waitForURL(url); await dit(a, 'relié'); await a.waitForSelector('.rond-compte .avatar'); await a.click('.rond-compte'); await a.waitForSelector('text=Relié à ton compte Google'); assert.equal(await a.locator('.google').count(), 0); assert.equal(await a.textContent('#panneau-titre'), 'Chef');
+await a.click('text=Se déconnecter'); await a.click('.google'); await a.waitForSelector('.rond-compte .avatar'); await a.click('.rond-compte'); assert(await a.isVisible('text=Inviter quelqu\'un')); await a.click('text=Inviter quelqu\'un'); const inv = (await a.textContent('.code')).replace('-', ''); ok('compte existant relié, puis ouvert avec Google, toujours administrateur');
+/* nouveau membre par lien d'invitation, avec Google */
+distant.google = 'lina@g'; const b = await ouvrir('#invitation=' + inv); await b.waitForSelector('#panneau form'); await b.click('#fermer'); await b.waitForSelector('.google'); await b.screenshot({ path: join(vues, 'g-accueil.png') }); await b.click('.google'); await b.waitForSelector('text="Dernière étape"'); await b.waitForSelector('#panneau form'); assert.equal(await b.inputValue('#panneau input >> nth=0'), inv); assert.equal(await b.locator('#panneau input[type=password]').count(), 0); await b.fill('#panneau input >> nth=1', 'chef'); await b.check('#panneau input[type=checkbox]'); await b.click('#panneau .or'); await dit(b, 'déjà pris'); await b.screenshot({ path: join(vues, 'g-etape.png') }); await b.fill('#panneau input >> nth=1', 'Lina'); await b.click('#panneau .or'); await dit(b, 'Bienvenue'); await b.waitForSelector('text=Publie le premier'); assert(!/code|invitation/.test(b.url())); ok('nouveau membre avec Google, code gardé pendant l\'aller-retour');
+/* sans invitation : rien, puis effacement */
+distant.google = 'inconnu@g'; const c = await ouvrir(); await aller(c); await c.click('.google'); await c.waitForSelector('text=Google t\'a reconnu'); assert.equal(await c.locator('.fil').count(), 0); await c.reload(); await c.waitForTimeout(300); await aller(c); await c.waitForSelector('text=Google t\'a reconnu'); await c.click('text=Effacer ce compte'); await c.click('text=Appuie encore'); await dit(c, 'effacé'); assert.equal((await base.query('select count(*)::int n from auth.users')).rows[0].n, 2); ok('sans invitation, aucun accès');
+/* annulation, retour étranger */
+distant.refusGoogle = 'access_denied'; await c.waitForSelector('.google'); await c.click('.google'); await dit(c, 'annulée'); distant.refusGoogle = null; await c.goto(url + '?code=volé'); await dit(c, 'commencée ailleurs'); assert.equal(c.url(), url); ok('annulation et lien étranger sans dégât');
+assert.deepEqual(erreurs, []); ok('aucune erreur');
+await nav.close(); serveur.close(); faux.close(); await base.close();

@@ -306,7 +306,7 @@ async function panneauDonnees() {
 function panneauConfidentialite() {
   const corps = ouvrirPanneau('Confidentialité');
   texte(corps, '<b>Tes sons, tes textes et ton profil restent sur cet appareil.</b> ' + (communaute ? 'Seul ce que tu publies dans la communauté est envoyé.' : 'Radlabo ne les envoie nulle part.'));
-  if (communaute) texte(corps, '<b>Communauté :</b> ton pseudo, tes publications, tes likes et tes commentaires sont gardés chez Supabase, notre hébergeur. Seuls les membres les voient. Supprimer ton compte efface tout.');
+  if (communaute) texte(corps, '<b>Communauté :</b> ton pseudo, tes publications, tes likes et tes commentaires sont gardés chez Supabase, notre hébergeur. Seuls les membres les voient. Si tu utilises Google, Supabase garde aussi ton adresse e-mail, ton nom et ta photo Google : les membres ne les voient pas. Supprimer ton compte efface tout.');
   texte(corps, 'Pas de publicité, pas de pistage. Le micro ne s\'ouvre que pour une prise, une mesure ou un essai.');
   texte(corps, 'L\'application est hébergée par GitHub, qui voit passer les visites comme tout site web.');
 }
@@ -1436,4 +1436,5 @@ afficher();
 requestAnimationFrame(image);
 const invitation = communaute && /^#invitation=([A-Za-z0-9-]{8,20})$/.exec(location.hash)?.[1];
 if (invitation) { history.replaceState(null, '', location.pathname); communaute.inviterAvec(invitation); }
-Promise.resolve(demarrer(invitation ? '' : dernierOuvert)).then(() => { if (invitation) allerVue('communaute'); });
+const versCommunaute = invitation || communaute?.revientDeGoogle;
+Promise.resolve(demarrer(versCommunaute ? '' : dernierOuvert)).then(() => { if (versCommunaute) allerVue('communaute'); });

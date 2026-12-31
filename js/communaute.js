@@ -9,7 +9,7 @@ const icone = n => `<svg><use href="#i-${n}"/></svg>`;
 const minutes = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
 export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, texte, quand, projets, choisirProjet, voir, debloquer }) {
-  let moi = null, genre = 'son', liste = [], fini = false, tour = 0, liens = new Map(), encours = null, codeRecu = '';
+  let moi = null, genre = 'son', liste = [], fini = false, tour = 0, liens = new Map(), encours = null, codeRecu = '', aFinir = false, retour = serveur.lireRetour(); // aFinir : connecté avec Google, mais pas encore membre
   const audio = new Audio(); audio.preload = 'none';
 
   /* ---------- outils ---------- */
@@ -49,20 +49,26 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   }
 
   /* ---------- compte ---------- */
-  function panneauInscription() {
-    const c = formulaire('Rejoindre', 'Créer mon compte', async () => {
+  function panneauInscription(google = false) {
+    const c = formulaire(google ? 'Dernière étape' : 'Rejoindre', google ? 'Entrer' : 'Créer mon compte', async () => {
       const invitation = lireCode(code.value); code.value = invitation;
       if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,18}[A-Za-z0-9]$/.test(pseudo.value.trim())) throw new serveur.Souci('Pseudo : 3 à 20 lettres ou chiffres, sans accent ni espace.');
-      await serveur.inscrire({ pseudo: pseudo.value.trim(), mdp: mdp.value, invitation, couleur: prefs.couleur });
+      if (google) await serveur.appeler('rejoindre', { p_code: invitation, p_pseudo: pseudo.value.trim(), p_couleur: prefs.couleur });
+      else await serveur.inscrire({ pseudo: pseudo.value.trim(), mdp: mdp.value, invitation, couleur: prefs.couleur });
       if (!prefs.nom) changer({ nom: pseudo.value.trim() });
       codeRecu = ''; fermer(); await ouvrir(); dire('Bienvenue dans la communauté !', 3000);
     });
     const code = champ(c, 'Code d\'invitation', 'text', { value: codeRecu, autocomplete: 'off', autocapitalize: 'characters', className: 'majuscules' }); code.setAttribute('autocorrect', 'off');
     const pseudo = champ(c, 'Pseudo, visible par les membres', 'text', { value: prefs.nom.normalize('NFD').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20), autocomplete: 'username', maxLength: 20 });
-    const mdp = champ(c, 'Mot de passe, 8 caractères ou plus', 'password', { autocomplete: 'new-password', minLength: 8, maxLength: 60 });
+    const mdp = !google && champ(c, 'Mot de passe, 8 caractères ou plus', 'password', { autocomplete: 'new-password', minLength: 8, maxLength: 60 });
     coche(c, 'J\'ai 15 ans ou plus et j\'accepte les règles.');
-    const r = el('button', 'lien', 'Lire les règles'); r.type = 'button'; r.onclick = () => panneauRegles(panneauInscription); c.append(r);
-    texte(c, 'Il n\'y a pas d\'e-mail : <b>note bien ton mot de passe.</b>');
+    const r = el('button', 'lien', 'Lire les règles'); r.type = 'button'; r.onclick = () => panneauRegles(() => panneauInscription(google)); c.append(r);
+    if (!google) texte(c, 'Il n\'y a pas d\'e-mail : <b>note bien ton mot de passe.</b>');
+  }
+  function boutonGoogle(ou, mot, options) {
+    const b = bouton(ou, '', 'google', () => agir(b, () => serveur.partirGoogle(options)));
+    b.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.5z"/><path fill="#4285F4" d="M47 24.500c0-1.600-.2-3.100-.4-4.500H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.800 47 24.500z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.500-.8-3-.8-4.600s.3-3.100.8-4.600l-8-6.200C.9 16.500 0 20.100 0 24s.9 7.500 2.600 10.800z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>';
+    b.append(el('span', '', mot)); return b;
   }
   function panneauConnexion() {
     const c = formulaire('Se connecter', 'Entrer', async () => { await serveur.entrer(pseudo.value, mdp.value); fermer(); await ouvrir(); });
@@ -94,6 +100,8 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
       bouton(c, 'Membres', '', e => agir(e.currentTarget, panneauMembres));
     }
     bouton(c, 'Mes publications', '', e => agir(e.currentTarget, () => panneauProfil(moi.id)));
+    if (!moi.google && await serveur.googleActif()) boutonGoogle(c, 'Relier mon compte Google', { lier: true });
+    if (moi.google) texte(c, 'Relié à ton compte Google.');
     bouton(c, 'Les règles', '', () => panneauRegles(panneauCompte));
     bouton(c, 'Se déconnecter', '', () => { serveur.sortir(); moi = null; fermer(); arreter(); afficher(); });
     const s = bouton(c, 'Supprimer mon compte', 'danger', null);
@@ -265,8 +273,14 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     page.textContent = '';
     if (!serveur.connecte()) {
       const b = el('div', 'bienvenue'); b.innerHTML = icone('bulle'); b.append(el('h2', 'grand-titre', 'La communauté'), el('p', 'vide', 'Partage tes sons, écoute ceux des autres, like et commente. Sur invitation pour l\'instant.')); page.append(b);
-      bouton(page, 'J\'ai une invitation', 'or', panneauInscription); bouton(page, 'Se connecter', '', panneauConnexion);
+      const place = el('div'); page.append(place); serveur.googleActif().then(oui => { if (oui && place.isConnected) boutonGoogle(place, 'Continuer avec Google', { invitation: codeRecu }); });
+      bouton(page, 'J\'ai une invitation', 'or', () => panneauInscription()); bouton(page, 'Se connecter', '', panneauConnexion);
       const r = el('button', 'lien', 'Lire les règles'); r.onclick = () => panneauRegles(); page.append(r); return;
+    }
+    if (aFinir) {
+      const b = el('div', 'bienvenue'); b.innerHTML = icone('bulle'); b.append(el('h2', 'grand-titre', 'Dernière étape'), el('p', 'vide', 'Google t\'a reconnu. Il te faut encore une invitation d\'un membre, une seule fois.')); page.append(b);
+      bouton(page, 'J\'ai une invitation', 'or', () => panneauInscription(true)); bouton(page, 'Se déconnecter', '', () => { serveur.sortir(); aFinir = false; afficher(); });
+      const e = bouton(page, 'Effacer ce compte', 'lien', null); confirmer(e, 'Appuie encore pour effacer', async () => { await serveur.supprimerCompte(); aFinir = false; afficher(); dire('Compte effacé.', 2500); }); return;
     }
     const h = el('div', 'titre'), c = el('button', 'rond-compte'); h.append(el('h2', 'grand-titre', 'Communauté'), c); page.append(h);
     if (moi) { c.append(avatar(moi)); if (moi.signalements) c.append(el('i', 'pastille', moi.signalements)); } c.setAttribute('aria-label', 'Mon compte'); c.onclick = () => moi && panneauCompte();
@@ -275,10 +289,16 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     page.append(el('div', 'fil'));
   }
   async function ouvrir() {
+    if (retour) {
+      const r = retour; retour = null; page.textContent = ''; page.append(el('p', 'vide', 'Connexion avec Google…'));
+      try { const x = await serveur.finirGoogle(r); codeRecu = x.invitation || codeRecu; moi = null; if (x.lier) dire('Google est relié à ton compte.', 3500); } catch (e) { dire(e instanceof serveur.Souci ? e.message : 'Ça n\'a pas marché. Réessaie.', 5000); }
+    }
+    if (!serveur.connecte()) aFinir = false;
     afficher(); if (!serveur.connecte()) { if (codeRecu) panneauInscription(); return; }
     if (moi?.id !== serveur.monId()) moi = null;
-    serveur.appeler('moi').then(x => { if (!x) { serveur.sortir(); moi = null; return afficher(); } const change = JSON.stringify(x) !== JSON.stringify(moi); moi = x; if (change && page.isConnected && page.querySelector('.fil')) { const f = page.querySelector('.fil'); afficher(); page.querySelector('.fil').replaceWith(f); } }).catch(() => {});
-    await charger();
+    const demande = serveur.appeler('moi').then(x => { const avant = aFinir; aFinir = !x; if (!x) { moi = null; afficher(); if (codeRecu) panneauInscription(true); return; } if (avant) afficher(); const change = JSON.stringify(x) !== JSON.stringify(moi); moi = x; if (change && page.isConnected && page.querySelector('.fil')) { const f = page.querySelector('.fil'); afficher(); page.querySelector('.fil').replaceWith(f); } }).catch(() => {});
+    if (!moi) await demande; // première ouverture : on sait d'abord qui est là
+    if (serveur.connecte() && !aFinir) await charger(); else if (!serveur.connecte()) afficher();
   }
-  return { ouvrir, arreter, panneauSon, connecte: serveur.connecte, sortir: serveur.sortir, inviterAvec: c => { codeRecu = c; }, changerCouleur: c => { if (serveur.connecte()) { serveur.appeler('changer_couleur', { p_couleur: c }).catch(() => {}); if (moi) moi.couleur = c; } } };
+  return { ouvrir, arreter, revientDeGoogle: !!retour, panneauSon, connecte: serveur.connecte, sortir: serveur.sortir, inviterAvec: c => { codeRecu = c; }, changerCouleur: c => { if (serveur.connecte()) { serveur.appeler('changer_couleur', { p_couleur: c }).catch(() => {}); if (moi) moi.couleur = c; } } };
 }

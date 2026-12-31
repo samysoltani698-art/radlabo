@@ -125,9 +125,12 @@ create or replace function prive.peut_envoyer() returns boolean language sql sta
 $$;
 
 /* ---------- inscription : refusée sans code valable ---------- */
+-- Avec un pseudo et un mot de passe, le code est vérifié ici. Avec Google, le compte est créé sans être membre :
+-- il ne donne accès à rien tant que « rejoindre » n'a pas reçu un code valable.
 create or replace function prive.inscrire() returns trigger language plpgsql security definer set search_path = '' as $$
 declare i prive.invitations; p text := new.raw_user_meta_data ->> 'pseudo';
 begin
+  if coalesce(new.raw_app_meta_data ->> 'provider', 'email') = 'google' then return new; end if;
   select * into i from prive.invitations
     where code = prive.net(new.raw_user_meta_data ->> 'invitation') and utilisee is null and expire > now() for update;
   if i.code is null then raise exception 'invitation refusée'; end if;
@@ -164,8 +167,24 @@ create or replace function public.verifier_invitation(p_code text, p_pseudo text
     else 'ok' end;
 $$;
 
+create or replace function public.rejoindre(p_code text, p_pseudo text, p_couleur int default 0) returns void language plpgsql security definer set search_path = '' as $$
+declare i prive.invitations; m uuid := auth.uid();
+begin
+  if m is null then raise exception 'Connecte-toi pour continuer.'; end if;
+  if exists (select 1 from prive.membres where id = m) then return; end if;
+  if p_pseudo !~ '^[A-Za-z0-9][A-Za-z0-9_-]{1,18}[A-Za-z0-9]$' then raise exception 'Pseudo : 3 à 20 lettres ou chiffres, sans accent ni espace.'; end if;
+  select * into i from prive.invitations where code = prive.net(p_code) and utilisee is null and expire > now() for update;
+  if i.code is null then raise exception 'Ce code n''est pas valable, ou il a déjà servi.'; end if;
+  begin
+    insert into prive.membres (id, pseudo, couleur, admin) values (m, p_pseudo, p_couleur, i.admin);
+  exception when unique_violation then raise exception 'Ce pseudo est déjà pris.';
+  end;
+  update prive.invitations set utilisee = now(), membre = m where code = i.code;
+end $$;
+
 create or replace function public.moi() returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('id', id, 'pseudo', pseudo, 'couleur', couleur, 'admin', admin, 'suspendu', suspendu,
+    'google', exists (select 1 from auth.identities where user_id = auth.uid() and provider = 'google'),
     'signalements', case when admin and not suspendu then (select count(*) from prive.signalements where not traite) else 0 end)
   from prive.membres where id = auth.uid();
 $$;
@@ -305,6 +324,7 @@ create or replace function public.code_de_secours(p_id uuid) returns text langua
 declare c text := prive.hasard();
 begin
   perform prive.admin();
+  if exists (select 1 from auth.users where id = p_id and raw_app_meta_data ->> 'provider' = 'google') then raise exception 'Ce membre se connecte avec Google : il n''a pas de mot de passe ici.'; end if;
   insert into prive.secours (membre, code) values (p_id, c) on conflict (membre) do update set code = c, expire = now() + interval '1 day';
   return c;
 end $$;
@@ -331,7 +351,7 @@ do $$
 declare f record;
 begin
   for f in select p.oid::regprocedure as nom, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (
-    'verifier_invitation', 'moi', 'changer_couleur', 'fil', 'publier', 'supprimer_publication', 'aimer', 'commentaires', 'commenter', 'supprimer_commentaire',
+    'verifier_invitation', 'rejoindre', 'moi', 'changer_couleur', 'fil', 'publier', 'supprimer_publication', 'aimer', 'commentaires', 'commenter', 'supprimer_commentaire',
     'signaler', 'profil', 'mes_fichiers', 'supprimer_mon_compte', 'nouveau_mot_de_passe', 'inviter', 'liste_membres', 'suspendre', 'code_de_secours', 'liste_signalements', 'classer_signalement')
   loop
     execute format('revoke all on function %s from public, anon', f.nom);

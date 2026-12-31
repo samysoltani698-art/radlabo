@@ -24,7 +24,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs` et `serveur.mjs` (ces deux derniers demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs` et `serveur.mjs` (ces trois derniers demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
 2. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
 Polices Chakra Petch et Hanken Grotesk, sous licence libre OFL (voir `fonts/`).

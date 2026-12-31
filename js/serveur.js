@@ -44,11 +44,49 @@ async function demander(chemin, options = {}, public_ = false) {
 }
 function finir(r) {
   if (r.ok) return r.d;
+  if (r.d?.error_code === 'manual_linking_disabled') throw new Souci('Active d\'abord « Allow manual linking » dans Supabase.');
   if (r.d?.code === 'P0001') throw new Souci(r.d.message);
   console.warn(r.statut, r.d);
   throw new Souci(r.statut === 429 ? 'Trop d\'essais. Attends quelques minutes.' : r.statut >= 500 ? 'La communauté est en pause ou en panne. Réessaie plus tard.' : 'Ça n\'a pas marché. Réessaie.');
 }
 export const appeler = (nom, x = {}) => demander('/rest/v1/rpc/' + nom, { corps: x }, nom === 'verifier_invitation' || nom === 'nouveau_mot_de_passe');
+
+/* ---------- Google ---------- */
+const ATTENTE = 'radlabo-google', ici = () => location.origin + location.pathname;
+const b64 = o => btoa(String.fromCharCode(...new Uint8Array(o))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let reglages;
+// Le bouton n'apparaît que si Google est activé dans Supabase.
+export async function googleActif() {
+  if (reglages === undefined) try { const r = await brut('/auth/v1/settings', { methode: 'GET' }); if (r.ok) reglages = !!r.d?.external?.google; } catch {}
+  return !!reglages;
+}
+// Part chez Google. Le secret reste ici : lui seul permet de terminer la connexion au retour.
+export async function partirGoogle({ lier = false, invitation = '' } = {}) {
+  const secret = b64(crypto.getRandomValues(new Uint8Array(32))), defi = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+  const q = new URLSearchParams({ provider: 'google', redirect_to: ici(), code_challenge: defi, code_challenge_method: 's256', prompt: 'select_account' });
+  let ou = SERVEUR.url + '/auth/v1/authorize?' + q;
+  if (lier) ou = (await demander('/auth/v1/user/identities/authorize?skip_http_redirect=true&' + q, { methode: 'GET' })).url;
+  localStorage.setItem(ATTENTE, JSON.stringify({ secret, lier, invitation }));
+  location.href = ou;
+}
+// Au démarrage : revient-on de Google ? Nettoie l'adresse dans tous les cas.
+export function lireRetour() {
+  const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1)), code = q.get('code'), erreur = q.get('error') || h.get('error');
+  if (!code && !erreur) return null;
+  history.replaceState(null, '', location.pathname);
+  let attente = null;
+  try { attente = JSON.parse(localStorage.getItem(ATTENTE)); localStorage.removeItem(ATTENTE); } catch {}
+  return { code, erreur, precis: q.get('error_code') || h.get('error_code'), attente };
+}
+export async function finirGoogle({ code, erreur, precis, attente }) {
+  if (precis === 'identity_already_exists') throw new Souci('Ce compte Google est déjà relié à un autre membre.');
+  if (erreur) { console.warn(erreur, precis); throw new Souci(erreur === 'access_denied' ? 'Connexion Google annulée.' : 'Google n\'a pas pu te connecter. Réessaie.'); }
+  if (!attente) throw new Souci('La connexion a été commencée ailleurs. Réessaie ici.');
+  const r = await brut('/auth/v1/token?grant_type=pkce', { corps: { auth_code: code, code_verifier: attente.secret } });
+  if (r.statut >= 400 && r.statut < 500) { console.warn(r.d); throw new Souci('La connexion a expiré. Réessaie.'); }
+  garder(finir(r));
+  return attente;
+}
 
 const adresse = pseudo => pseudo.trim().toLowerCase() + '@' + DOMAINE;
 export async function inscrire({ pseudo, mdp, invitation, couleur }) {

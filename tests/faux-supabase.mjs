@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 const requis = createRequire(import.meta.url), { PGlite } = requis('@electric-sql/pglite'), { pgcrypto } = requis('@electric-sql/pglite/contrib/pgcrypto');
 export const base = new PGlite({ extensions: { pgcrypto } });
 await base.exec(`
@@ -12,7 +12,8 @@ create role anon nologin; create role authenticated nologin; create role service
 create role proprio nologin bypassrls createrole; -- comme le « postgres » de Supabase : pas superutilisateur
 create schema extensions; create schema auth; create schema storage;
 create extension pgcrypto with schema extensions;
-create table auth.users (id uuid primary key default gen_random_uuid(), email text unique, encrypted_password text, raw_user_meta_data jsonb);
+create table auth.users (id uuid primary key default gen_random_uuid(), email text unique, encrypted_password text, raw_user_meta_data jsonb, raw_app_meta_data jsonb);
+create table auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users on delete cascade, provider text, provider_id text, unique (provider, provider_id));
 create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users on delete cascade);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -21,12 +22,12 @@ create function storage.foldername(name text) returns text[] language sql immuta
 alter table storage.objects enable row level security; alter table storage.objects owner to proprio; alter table storage.objects force row level security; alter table storage.buckets owner to proprio;
 grant usage on schema extensions, auth, storage, public to anon, authenticated, proprio; grant create on schema public to proprio;
 do $$ begin execute format('grant create on database %I to proprio', current_database()); end $$;
-grant select, insert, update, delete, references, trigger on auth.users, auth.sessions to proprio;
+grant select, insert, update, delete, references, trigger on auth.users, auth.sessions, auth.identities to proprio;
 grant select, insert, delete on storage.objects to anon, authenticated;
 alter default privileges for role proprio in schema public grant execute on functions to anon, authenticated;`);
 export const installer = async () => { await base.exec('set role proprio'); try { return (await base.exec(readFileSync(new URL('../serveur/installation.sql', import.meta.url), 'utf8'))).at(-1).rows[0]; } finally { await base.exec('reset role'); } };
-const jetons = new Map(), rafraichir = new Map(), fichiers = new Map(), signes = new Map();
-export const etat = { panne: false, appels: [], fichiers };
+const jetons = new Map(), rafraichir = new Map(), fichiers = new Map(), signes = new Map(), retours = new Map();
+export const etat = { google: null, liaison: true, panne: false, appels: [], fichiers };
 export const perimer = () => jetons.clear();
 // Exécute sous l'identité de la personne connectée, comme le vrai serveur.
 export const comme = (id, action) => base.transaction(async t => { await t.query("select set_config('request.jwt.claim.sub', $1, true)", [id || '']); await t.exec(`set local role ${id ? 'authenticated' : 'anon'}`); return action(t); });
@@ -44,19 +45,31 @@ export const serveur = createServer(async (q, r) => {
       const b = fichiers.get(f), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m?.[2] ? +m[2] : b.length - 1;
       r.writeHead(m ? 206 : 200, { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m && { 'content-range': `bytes ${a}-${z}/${b.length}` }) }); return r.end(b.subarray(a, z + 1));
     }
+    // Google : etat.google est la personne qui « se connecte » ; null = désactivé.
+    const versGoogle = lier => { const k = randomUUID(), ou = u.searchParams.get('redirect_to'); retours.set(k, { lier, defi: u.searchParams.get('code_challenge'), g: etat.google }); return etat.refusGoogle ? `${ou}?error=${etat.refusGoogle}` : `${ou}?code=${k}`; };
+    if (p === '/auth/v1/authorize') { r.writeHead(302, { location: versGoogle(null) }); return r.end(); }
     if (q.headers.apikey !== 'cle-publique') return rendre(401, { message: 'No API key' });
     const porteur = (q.headers.authorization || '').replace('Bearer ', ''), moi = jetons.get(porteur);
     if (porteur && porteur !== 'cle-publique' && !moi) return rendre(401, { message: 'JWT expired' });
+    if (p === '/auth/v1/settings') return rendre(200, { external: { email: true, google: !!etat.google } });
+    if (p === '/auth/v1/user/identities/authorize') return moi && etat.liaison ? rendre(200, { url: versGoogle(moi) }) : rendre(404, { error_code: 'manual_linking_disabled' });
     if (p === '/auth/v1/signup') {
       const { email, password, data } = json(); let id;
       if ((await base.query('select 1 from auth.users where email = $1', [email])).rows.length) return rendre(422, { error_code: 'user_already_exists' });
-      try { id = (await base.query("insert into auth.users (email, encrypted_password, raw_user_meta_data) values ($1, extensions.crypt($2, extensions.gen_salt('bf', 4)), $3) returning id", [email, password, data])).rows[0].id; }
+      try { id = (await base.query("insert into auth.users (email, encrypted_password, raw_user_meta_data, raw_app_meta_data) values ($1, extensions.crypt($2, extensions.gen_salt('bf', 4)), $3, jsonb_build_object('provider', 'email')) returning id", [email, password, data])).rows[0].id; }
       catch { return rendre(500, { error_code: 'unexpected_failure', msg: 'Database error saving new user' }); }
       return rendre(200, etat.confirmation ? { id } : await session(id));
     }
     if (p === '/auth/v1/token') {
       const b = json();
       if (u.searchParams.get('grant_type') === 'refresh_token') { const id = rafraichir.get(b.refresh_token); rafraichir.delete(b.refresh_token); return id && (await base.query('select 1 from auth.users where id = $1', [id])).rows.length ? rendre(200, await session(id)) : rendre(400, { error_code: 'refresh_token_not_found' }); }
+      if (u.searchParams.get('grant_type') === 'pkce') {
+        const x = retours.get(b.auth_code); retours.delete(b.auth_code);
+        if (!x || createHash('sha256').update(b.code_verifier || '').digest('base64url') !== x.defi) return rendre(400, { error_code: 'bad_code_verifier' });
+        let id = (await base.query("select user_id from auth.identities where provider = 'google' and provider_id = $1", [x.g])).rows[0]?.user_id;
+        if (!id) { id = x.lier || (await base.query("insert into auth.users (email, raw_user_meta_data, raw_app_meta_data) values ($1, '{}', '{\"provider\":\"google\"}') returning id", [x.g])).rows[0].id; await base.query("insert into auth.identities (user_id, provider, provider_id) values ($1, 'google', $2)", [id, x.g]); }
+        return rendre(200, await session(id));
+      }
       const l = (await base.query('select id from auth.users where email = $1 and encrypted_password = extensions.crypt($2, encrypted_password)', [b.email, b.password])).rows;
       return l.length ? rendre(200, await session(l[0].id)) : rendre(400, { error_code: 'invalid_credentials' });
     }
