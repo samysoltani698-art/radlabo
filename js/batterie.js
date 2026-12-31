@@ -81,6 +81,12 @@ export async function fabriquer(motif, tempo, taux) {
   if (max) for (let i = 0; i < n; i++) d[i] *= .9 / Math.max(max, .5);
   return { donnees: d, boucle };
 }
+// Un seul coup sous forme de données, pour l'atelier.
+export async function echantillon(kit, quoi) {
+  const c = new OfflineAudioContext(1, 44100, 44100), out = c.createBiquadFilter(); out.type = 'lowpass'; out.frequency.value = Math.min(19800, (KITS[kit] || KITS.trap).son); out.connect(c.destination);
+  coup(c, out, creerBruit(c), kit, quoi, 0, 1); const d = (await c.startRendering()).getChannelData(0); let m = 0, fin = d.length; for (const v of d) m = Math.max(m, Math.abs(v));
+  while (fin > 1 && Math.abs(d[fin - 1]) < .0005) fin--; const r = d.slice(0, fin), k = Math.min(1.4, .9 / (m || 1)); for (let i = 0; i < r.length; i++) r[i] *= k; return r;
+}
 // Un seul son, pour l'écouter en touchant sa case.
 export function essayer(c, out, kit, quoi) { coup(c, out, essayer.bruit ??= creerBruit(c), kit, quoi, c.currentTime + .01, .8); }
 

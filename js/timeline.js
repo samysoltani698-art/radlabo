@@ -38,7 +38,7 @@ export function suivre(t) {
   debutVue = t - visible() * .12; borner(); dessinerTout();
 }
 
-const TEINTES = { prod: ['#102a1b', '#1f5136', '#5fae82'], voix: ['#2a210d', '#54411a', '#d8ae4a'], batterie: ['#0c2628', '#1b4f52', '#7fd6d0'], instrument: ['#232a0c', '#47551a', '#c6de6a'] }; // fond, fond choisi, dessin
+const TEINTES = { prod: ['#102a1b', '#1f5136', '#5fae82'], voix: ['#2a210d', '#54411a', '#d8ae4a'], batterie: ['#0c2628', '#1b4f52', '#7fd6d0'], instrument: ['#232a0c', '#47551a', '#c6de6a'], compo: ['#2b1c0c', '#5a3a17', '#f0a860'] }; // fond, fond choisi, dessin
 export function dessinerPiste(p, bande) {
   const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, teinte = TEINTES[p.genre] || TEINTES.prod;
   const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;

@@ -2,7 +2,7 @@
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
-import { STYLES, NOMS_LIEUX, effetsDe, pareils, regles, queue } from './effets.js';
+import { STYLES, NEUTRE, NOMS_LIEUX, effetsDe, pareils, regles, queue } from './effets.js';
 import { RAYONS } from './presets.js';
 import { MASTERS, PLAT } from './maitre.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
@@ -12,6 +12,8 @@ import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
 import { actif as communauteActive, creerCommunaute } from './communaute.js';
 import { INSTRUMENTS as SONS_JEU, FAMILLES, instrumentDe, note, rendrePrise, notesDe, accordsDe } from './instruments.js';
+import { creerAtelier } from './atelier.js';
+import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './compo.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
@@ -23,7 +25,7 @@ import { dessinerCadran, resumer, brancherCadran } from './cadran.js';
 import { preparerInstallation, preparerMisesAJour } from './installation.js';
 
 const $ = id => document.getElementById(id);
-const PISTES_MAX = 8;
+const PISTES_MAX = 16;
 const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 const projetNeuf = () => ({ id: nouvelId(), version: 1, nom: '', texte: '', pistes: [] });
@@ -38,8 +40,11 @@ let prise = null; // enregistrement en cours
 
 /* ---------- messages et panneau ---------- */
 let minuterie;
+// Une fenêtre plein écran cache le reste de la page : le message doit s'afficher dedans.
+function loger() { const h = !$('atelier').open ? document.body : $('panneau').open ? $('panneau') : $('atelier'); if ($('message').parentElement !== h) h.append($('message')); }
+$('atelier').addEventListener('close', loger); $('panneau').addEventListener('close', loger);
 function dire(texte, duree = 3500, action) { // action : [mot, fonction] ajoute un bouton au message
-  $('message-texte').textContent = texte;
+  loger(); $('message-texte').textContent = texte;
   $('message').classList.toggle('agir', !!action);
   $('message-action').hidden = !action;
   if (action) { $('message-action').textContent = action[0]; $('message-action').onclick = () => { $('message').classList.remove('vu'); action[1](); }; }
@@ -81,7 +86,7 @@ function oublierSons() { // libère la mémoire des sons devenus inaccessibles, 
   const tout = [...passe, present, ...futur].join();
   // Les boucles de batterie se refabriquent : on ne garde que les 8 dernières, pour ménager la mémoire du téléphone.
   const beats = [...sons.keys()].filter(id => /^(beat|jeu)-/.test(id) && !present.includes(id)).slice(0, -8);
-  for (const id of sons.keys()) if (!tout.includes(id) || beats.includes(id)) sons.delete(id);
+  for (const id of sons.keys()) if (!tout.includes(id) || beats.includes(id) || (id.startsWith('compo-') && !present.includes(id))) sons.delete(id); // une prod composée pèse lourd et se refabrique
 }
 async function remonter(de, vers) {
   if (occupe || !de.length) return;
@@ -186,7 +191,7 @@ async function lireProjets() {
 }
 const dureeDe = p => Math.max(0, ...p.pistes.flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
 function ligneProjet(p) {
-  const d = document.createElement('div'), long = dureeDe(p), genres = [['prod', 'prod'], ['voix', 'voix'], ['batterie', 'batterie'], ['instrument', 'instruments']].filter(([g]) => p.pistes.some(x => x.genre === g)).map(x => x[1]);
+  const d = document.createElement('div'), long = dureeDe(p), genres = [['prod', 'prod'], ['voix', 'voix'], ['batterie', 'batterie'], ['instrument', 'instruments'], ['compo', 'compo']].filter(([g]) => p.pistes.some(x => x.genre === g)).map(x => x[1]);
   d.className = 'projet';
   d.innerHTML = '<button class="ouvrir"><b></b><small></small></button><button class="plus">⋯</button>';
   d.querySelector('b').textContent = p.nom;
@@ -370,16 +375,16 @@ async function ouvrir(id) {
   dire('Ouverture de ton projet…', 0);
   let perdus = 0;
   sons.clear();
-  for (const x of p.pistes) try { await assurerJeu(x); } catch (e) { console.warn(e); perdus++; }
-  for (const idSon of new Set(p.pistes.filter(x => !x.prises).flatMap(x => x.morceaux.map(m => m.son)))) {
+  for (const x of p.pistes) try { await assurerJeu(x, p.tempo); } catch (e) { console.warn(e); perdus++; }
+  for (const idSon of new Set(p.pistes.filter(x => !x.prises && !x.compo).flatMap(x => x.morceaux.map(m => m.son)))) {
     try {
       const beat = p.pistes.find(x => x.motif && x.morceaux.some(m => m.son === idSon));
       if (beat) { sons.set(idSon, await faireBeat(beat.motif, p.tempo)); continue; }
       const s = await stockage.lire('sons', idSon), tampon = await moteur.decoder(s.octets);
       const v = p.pistes.find(x => x.genre === 'voix' && x.morceaux.some(m => m.son === idSon));
       // La partie utile d'origine sert à retrouver le même volume, même après des coupes.
-      if (v && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
-      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...v.plage).son : { tampon, pics: moteur.calculerPics(tampon) });
+      const plage = v?.plages?.[idSon]; if (v && !plage && !v.plage) { const m = v.morceaux.find(x => x.son === idSon); v.plage = [m.decalage, m.duree]; }
+      sons.set(idSon, v ? chargerVoix(tampon.getChannelData(0), tampon.sampleRate, ...(plage || v.plage)).son : { tampon, pics: moteur.calculerPics(tampon) });
     } catch { perdus++; }
   }
   if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
@@ -443,9 +448,33 @@ function erreurMicro(e) {
 function enregistrer() {
   if (prise) return finirPrise();
   if (occupe) return;
-  if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  if (projet.pistes.length >= PISTES_MAX && !pisteArmee()) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
   if (!localStorage.getItem('radlabo-calage-vu')) return panneauCalage(true);
   commencer();
+}
+
+/* ---------- pistes de voix nommées ---------- */
+// Chaque rôle a un volume, un côté et un peu d'effet de départ. On « arme » une piste : la prochaine prise ira dessus.
+const ROLES = {
+  'Lead': ['Ta voix principale', 1, { coupeBas: 90, reverb: 10 }], 'Topline': ['Ta mélodie, même en yaourt', 1, { coupeBas: 90, reverb: 22, echo: 8 }], 'Refrain': ['Plus large, plus d\'espace', 1, { coupeBas: 90, reverb: 22, double: 25 }], 'Backs': ['Derrière la lead, à gauche et à droite', .6, { coupeBas: 160, reverb: 26, cote: 45 }],
+  'Ad-libs': ['Les petits cris et réponses', .65, { coupeBas: 160, reverb: 18, echo: 22, cote: 30 }], 'Doublure': ['Le même texte, rechanté dessous', .5, { coupeBas: 140, reverb: 10, cote: 25 }], 'Harmonie': ['La même mélodie, plus haut ou plus bas', .55, { coupeBas: 150, reverb: 26, cote: 35 }], 'Parlé': ['Intro, interlude, message', .9, { coupeBas: 90, reverb: 6 }],
+};
+let armee = null; // la piste qui recevra la prochaine prise
+const pisteArmee = () => projet.pistes.find(p => p.id === armee && p.genre === 'voix');
+function creerRole(role) {
+  const n = projet.pistes.filter(p => p.role === role).length, [, volume, e] = ROLES[role];
+  return { id: nouvelId(), genre: 'voix', role, nom: n ? `${role} ${n + 1}` : role, volume, muet: false, ajust: 0, effets: { ...NEUTRE, ...e, cote: (e.cote || 0) * (n % 2 ? 1 : -1) || 0 }, morceaux: [] };
+}
+function panneauPiste() {
+  if (occupe || prise) return;
+  if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  const corps = ouvrirPanneau('Nouvelle piste de voix'), g = document.createElement('div'); g.className = 'roles'; $('fermer').textContent = 'Annuler';
+  for (const [role, [aide]] of Object.entries(ROLES)) { const b = document.createElement('button'); b.innerHTML = `<b>${role}</b><small>${aide}</small>`; b.onclick = () => { const p = creerRole(role); projet.pistes.push(p); armee = p.id; accueil = false; $('panneau').close(); valider(); afficher(); dire(`Piste ${p.nom} prête : touche le bouton rouge.`, 3000); }; g.append(b); }
+  corps.append(g); texte(corps, 'Le volume, le côté et un peu de réverb sont déjà réglés. Tu peux tout changer dans Effets.');
+}
+function reglageRole(p, corps) {
+  const cible = armee === p.id, b = bouton(corps, cible ? 'Ne plus enregistrer ici' : 'Enregistrer sur cette piste', cible ? '' : 'or', () => { armee = cible ? null : p.id; $('panneau').close(); afficher(); dire(cible ? 'Ta prochaine prise créera une nouvelle piste.' : `Ta prochaine prise ira sur ${p.nom}.`, 3000); }); b.id = 'armer';
+  texte(corps, '<b>Rôle de la piste</b>'); puces(corps, Object.keys(ROLES), p.role, r => { p.role = r; const n = projet.pistes.filter(x => x !== p && x.role === r).length; p.nom = n ? `${r} ${n + 1}` : r; $('panneau-titre').textContent = p.nom; valider(); afficher(); });
 }
 
 async function commencer() {
@@ -453,13 +482,13 @@ async function commencer() {
   moteur.reveiller().catch(() => {});
   pause();
   const total = duree(), depuis = moteur.ou() >= total - .05 ? 0 : moteur.ou();
-  const n = projet.pistes.filter(p => p.genre === 'voix').length + 1;
+  const n = projet.pistes.filter(p => p.genre === 'voix').length + 1, cible = pisteArmee();
   // Décompte : 4 temps au tempo du projet, sinon 3 temps tranquilles.
   let temps = projet.tempo ? 60 / projet.tempo : TEMPS;
   while (temps < .42) temps *= 2;
   const p = prise = {
     id: nouvelId(), etat: 'prepare', depuis, temps, compte: (projet.tempo ? 4 : 3) * (prefs.decompte === 2 ? 2 : 1), deAccueil: accueil, pics: [], lus: 0, ecrits: 0, sauvegardes: [],
-    piste: { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
+    cible, piste: cible ? { ...structuredClone(cible), id: nouvelId(), plage: undefined, plages: undefined, morceaux: [] } : { id: nouvelId(), genre: 'voix', nom: 'Voix ' + n, volume: 1, muet: false, ajust: 0, morceaux: [] },
   };
   occupe = true; accueil = false; timeline.choisir(null);
   document.body.classList.add('prise', 'decompte');
@@ -472,11 +501,11 @@ async function commencer() {
   garderEcran(true);
   p.micro.surPerte = () => finirPrise('Le micro s\'est coupé. Ta prise est gardée.');
   p.retard = lireCalage() ?? moteur.retardEstime();
-  if (prefs.accord) p.piste.accord = prefs.accord;
+  if (prefs.accord && !cible) p.piste.accord = prefs.accord;
   if (prefs.metro && projet.tempo && !metro) { p.metro = metro = true; reglerMetro(); }
   if (direct) {
-    p.piste.accord = direct.niveau;
-    try { await p.micro.ecouter(reglageDirect(direct.niveau, direct.fuite), a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
+    if (direct.niveau) p.piste.accord = direct.niveau;
+    try { await p.micro.ecouter({ ...reglageDirect(direct.niveau, direct.fuite), ...retourActuel() }, a => { direct = null; dire(ALERTES[a], 5000); }); } catch (e) { console.warn(e); }
     if (prise !== p) return;
   }
   try {
@@ -553,7 +582,7 @@ async function finirPrise(raison) {
   p.micro.fermer();
   await Promise.all(p.sauvegardes);
   const max = tout.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  const { garde, niveau } = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise);
+  const { garde, niveau } = await ajouterVoix(p.piste, tout, taux, p.depuis, p.decalage, longueurPrise, p.cible);
   ranger(p);
   if (p.piste.accord) { dire('Je règle ta voix…', 0); await assurerCle(); await rafraichirAccord(); }
   if (!garde) return dire('Prise chargée, mais pas sauvegardée : ton appareil manque de place.', 7000);
@@ -569,12 +598,19 @@ function chargerVoix(brut, taux, de, long) {
   return { son: { tampon, pics: moteur.calculerPics(tampon) }, niveau };
 }
 
-async function ajouterVoix(piste, tout, taux, debut, decalage, long) {
+async function ajouterVoix(piste, tout, taux, debut, decalage, long, cible) {
   const id = nouvelId(), { son, niveau } = chargerVoix(tout, taux, decalage, long);
   sons.set(id, son);
   piste.plage = [decalage, long];
   piste.morceaux = [{ id: nouvelId(), son: id, debut, decalage, duree: Math.min(long, tout.length / taux - decalage) }];
-  projet.pistes.push(piste); valider();
+  const [m] = piste.morceaux, ici = cible && projet.pistes.includes(cible);
+  if (ici && !cible.morceaux.some(x => x.debut < m.debut + m.duree && x.debut + x.duree > m.debut)) { // la place est libre : la prise rejoint sa piste
+    cible.plages = { ...cible.plages, [id]: piste.plage }; cible.morceaux.push(m); cible.morceaux.sort((a, b) => a.debut - b.debut); if (piste.accord) cible.accord = piste.accord;
+  } else { // sinon une piste jumelle, pour empiler les voix
+    if (piste.role) { const n = projet.pistes.filter(x => x.role === piste.role).length; piste.nom = n ? `${piste.role} ${n + 1}` : piste.role; if (piste.effets?.cote) piste.effets.cote *= n % 2 ? -1 : 1; }
+    if (ici) projet.pistes.splice(projet.pistes.indexOf(cible) + 1, 0, piste); else projet.pistes.push(piste);
+  }
+  valider();
   try {
     await stockage.ecrire('sons', { id, type: 'audio/wav', octets: micro.creerWav(micro.enEntiers(tout), taux) });
     if (!await sauverVite()) return { garde: false, niveau };
@@ -704,14 +740,15 @@ function afficher() {
   $('v-projets').hidden = !vide || vue !== 'projets'; $('v-profil').hidden = !vide || vue !== 'profil'; $('v-communaute').hidden = !vide || vue !== 'communaute'; if (!vide) communaute?.arreter(); $('menu').hidden = !vide;
   for (const b of $('menu').children) b.toggleAttribute('aria-current', b.dataset.vue === vue);
   $('accueil').hidden = !vide || vue !== 'accueil'; $('studio').hidden = vide; $('transport').hidden = vide;
-  $('ajout').hidden = projet.pistes.length >= PISTES_MAX;
+  $('ajout').hidden = projet.pistes.length >= PISTES_MAX; $('monitoring').classList.toggle('actif', !!direct); $('piste-voix').hidden = !!prise || projet.pistes.length >= PISTES_MAX;
   $('pistes').textContent = '';
-  for (const p of prise ? [...projet.pistes, prise.piste] : projet.pistes) {
+  for (const p of prise ? [...projet.pistes.filter(x => x !== prise.cible || x.morceaux.length), prise.piste] : projet.pistes) {
     const voix = p.genre === 'voix', beat = p.genre === 'batterie', d = document.createElement('div');
-    const jeuP = p.genre === 'instrument'; d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : jeuP ? ' instrument' : '') + (p.muet ? ' muette' : '');
-    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
-    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? 'Voix' : beat ? 'Batterie' : jeuP ? 'Joué' : p.bruit ? 'FX' : 'Prod';
+    const jeuP = p.genre === 'instrument'; d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : jeuP ? ' instrument' : p.compo ? ' compo' : '') + (p.muet ? ' muette' : '');
+    d.innerHTML = '<button><svg><use href="' + (voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : p.compo ? '#i-atelier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
+    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? p.role || 'Voix' : beat ? 'Batterie' : jeuP ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'FX' : 'Prod';
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
+    d.classList.toggle('armee', voix && p.id === armee && !prise); if (voix && !p.morceaux.length && !prise) d.classList.add('libre');
     d.querySelector('button').onclick = () => reglages(p);
     d.querySelector('.nom').textContent = beat ? p.motif.style : p.nom;
     // Rend la bande « cliquable » : sinon Chrome dévie le doigt vers le bouton voisin.
@@ -778,7 +815,7 @@ function effacerMorceau() {
   const c = timeline.trouver(projet.pistes);
   if (!c || occupe) return;
   montage.effacer(c.p, c.m);
-  if (!c.p.morceaux.length) projet.pistes = projet.pistes.filter(p => p !== c.p);
+  if (!c.p.morceaux.length && !c.p.role) projet.pistes = projet.pistes.filter(p => p !== c.p);
   timeline.choisir(null);
   apresMontage();
   dire('Morceau effacé.', 2500, ['Annuler', annuler]);
@@ -794,7 +831,7 @@ timeline.brancherTimeline({
   conteneur: $('pistes'), regle: $('regle'), sons, nouvelId,
   pistes: () => projet.pistes, prise: () => prise, occupe: () => occupe, longueur, position: () => moteur.ou(),
   temps: p => { // la batterie se colle aux temps
-    if (p.genre !== 'batterie' && !(p.prises && projet.tempo)) return [];
+    if (p.genre !== 'batterie' && !((p.prises || p.compo) && projet.tempo)) return [];
     const b = 60 / projet.tempo, r = [];
     for (let t = projet.premier || 0; t < longueur() + 30; t += b) r.push(t);
     return r;
@@ -937,6 +974,7 @@ async function changerTempo(bpm, premier = projet.premier || 0) {
   const avant = projet.tempo || TEMPO, premier0 = projet.premier || 0, beats = projet.pistes.filter(p => p.motif);
   projet.tempo = bpm; projet.premier = premier;
   reglerMetro();
+  for (const p of projet.pistes) if (p.compo) { const [m, autre] = p.morceaux, r = avant / bpm, seul = !autre && !m.decalage && Math.abs(m.duree - p.compo.long) < .01; etirer(p, avant, bpm, premier0, premier); p.compo.long = seul ? m.duree : p.compo.long * r; if (!atelier.ouvert()) { await assurerJeu(p); moteur.remplacer(p, sons); } }
   const fin = Math.max(0, ...projet.pistes.filter(x => !x.motif).flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
   for (const p of beats) {
     const [m, autre] = p.morceaux, plein = !autre && Math.abs(m.debut + m.duree - fin) < .05; // elle couvrait tout le morceau : elle continue
@@ -1167,7 +1205,7 @@ const CALCUL = .005; // retard ajouté par la correction, en secondes
 let direct = null; // { niveau, fuite } : choisi pour les prochaines prises, oublié à la fermeture par sécurité
 let essai = null; // le micro ouvert pendant l'essai
 const reglageDirect = (niveau, fuite) => {
-  const { note, gamme, cents } = reglageDe({}, projet.cle), permises = Array(12).fill(0), v = { leger: [.8, .12], moyen: [1, .03], fort: [1, 0] }[niveau];
+  const { note, gamme, cents } = reglageDe({}, projet.cle), permises = Array(12).fill(0), v = { leger: [.8, .12], moyen: [1, .03], fort: [1, 0] }[niveau] || [0, 0]; fuite *= Math.max(1, prefs.retour / 100);
   for (const i of GAMMES[gamme]) permises[(i + note) % 12] = 1;
   return { permises, cents, force: v[0], vitesse: v[1], fuite, max: fuite ? Math.min(60, .3 / fuite) : 60 };
 };
@@ -1177,48 +1215,54 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => {
   if (!direct && !essai) return;
   arreterEssai(); direct = null; prise?.micro?.taire?.();
   if ($('panneau').open && $('panneau').dataset.direct) $('panneau').close();
-  dire('Tes écouteurs ont changé : j\'ai coupé l\'autotune en direct.', 5000);
+  dire('Tes écouteurs ont changé : j\'ai coupé le monitoring.', 5000); afficher();
 });
-function panneauDirect(p, niveau = direct?.niveau || p.accord || 'moyen') {
-  const corps = ouvrirPanneau('En direct'), mesure = lireCalage(); $('fermer').textContent = 'Fermer'; $('panneau').dataset.direct = 1;
-  $('ecouter').hidden = false; boucler = true;
-  texte(corps, 'Tu t\'entends corrigé <b>pendant</b> que tu chantes. Il faut des <b>écouteurs filaires</b> : au haut-parleur ça siffle, et en Bluetooth le retard est trop grand.');
+const retourActuel = () => ({ volume: prefs.retour / 100, reverb: prefs.espace / 100 });
+function panneauDirect(p, niveau = direct ? direct.niveau : p ? p.accord || 'moyen' : '') { // monitoring : sans p, on part de la voix nue
+  const corps = ouvrirPanneau('Monitoring'), mesure = lireCalage(); $('fermer').textContent = 'Fermer'; $('panneau').dataset.direct = 1;
+  $('ecouter').hidden = !duree(); boucler = true;
+  texte(corps, 'Entends ta voix dans tes écouteurs <b>pendant</b> que tu enregistres. Il faut des <b>écouteurs filaires</b> : au haut-parleur ça siffle, et en Bluetooth le retard est trop grand.');
   const ms = mesure === null ? null : Math.round((mesure + CALCUL) * 1000), d = document.createElement('div'); d.className = 'retard';
-  if (ms === null) d.innerHTML = '<b>?</b><span>Fais d\'abord la mesure avec les bips (onglet Calage).</span>';
-  else { d.dataset.v = ms <= 40 ? 'bon' : ms <= 65 ? 'moyen' : 'long'; d.innerHTML = `<b>${ms} ms</b><span>${ms <= 40 ? 'Retard faible : ça devrait être confortable.' : ms <= 65 ? 'Retard sensible : tu entendras un léger écho.' : 'Retard long : ta voix te reviendra en écho. Essaie, mais ce sera sans doute gênant.'}</span>`; }
+  if (ms === null) d.innerHTML = '<b>?</b><span>Fais d\'abord la mesure avec les bips (bouton Calage).</span>';
+  else { d.dataset.v = ms <= 40 ? 'bon' : ms <= 65 ? 'moyen' : 'long'; d.innerHTML = `<b>${ms} ms</b><span>${ms <= 40 ? 'Retard faible : ça devrait être confortable.' : ms <= 65 ? 'Retard sensible : tu entendras un léger écho.' : 'Retard long : ta voix te reviendra en écho. Si ça gêne, coupe le monitoring et enlève un écouteur : c\'est ce que font beaucoup de chanteurs.'}</span>`; }
   corps.append(d);
-  const g = document.createElement('div'); g.className = 'styles';
-  const montrer = () => {
-    [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', NOMS_NIVEAUX[i + 1][0] === niveau));
-    go.textContent = essai ? 'Arrêter l\'essai' : 'Écouteurs branchés : essayer'; go.classList.toggle('or', !essai);
-    garder.hidden = !essaye && !direct; garder.textContent = direct ? 'Ne plus l\'utiliser' : 'L\'utiliser pour mes prises';
-  };
-  for (const [n, nom] of NOMS_NIVEAUX.slice(1)) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => { niveau = n; if (direct) direct.niveau = n; essai?.reglerDirect(reglageDirect(n, fuite)); montrer(); }; g.append(b); }
-  corps.append(g);
+  const vu = document.createElement('div'); vu.className = 'vu'; vu.innerHTML = '<span>Micro</span><i><b></b></i><em></em>'; vu.hidden = true; corps.append(vu);
   let essaye = false, fuite = direct?.fuite || 0;
   const note = texte(corps, ''); note.className = 'etat'; note.setAttribute('role', 'status');
-  const fin = t => { arreterEssai(); note.textContent = t || ''; montrer(); };
+  const fin = t => { arreterEssai(); vu.hidden = true; note.textContent = t || ''; montrer(); };
   const go = bouton(corps, '', '', async () => {
     if (essai) return fin();
     moteur.reveiller().catch(() => {});
     pause(); go.disabled = true; note.textContent = 'Je vérifie tes écouteurs : ne parle pas…';
     try {
-      await assurerCle(); valider();
+      if (niveau) { await assurerCle(); valider(); }
       const m = await micro.ouvrirMicro();
       if (!go.isConnected || !$('panneau').open) return m.fermer();
       essai = m; garderEcran(true); m.surPerte = () => fin('Le micro s\'est coupé.');
       fuite = await micro.mesurerFuite(m);
       if (essai !== m) return;
-      await m.ecouter(reglageDirect(niveau, fuite), a => { essaye = false; direct = null; fin(ALERTES[a]); }, x => { note.innerHTML = x.ecart === null || x.note === null ? 'Chante une note longue…' : `Tu chantes vers <b>${NOTES[((x.note % 12) + 12) % 12]}</b>`; });
+      await m.ecouter({ ...reglageDirect(niveau, fuite), ...retourActuel() }, a => { essaye = false; direct = null; fin(ALERTES[a]); afficher(); }, x => { note.innerHTML = !niveau ? 'Parle ou chante : tu dois t\'entendre.' : x.ecart === null || x.note === null ? 'Chante une note longue…' : `Tu chantes vers <b>${NOTES[((x.note % 12) + 12) % 12]}</b>`; });
       if (essai !== m) return;
       m.blocs.push = () => 0; // pendant l'essai, rien n'est gardé
-      essaye = true; note.textContent = 'Chante une note longue…';
+      let haut = 0; vu.hidden = false; m.surBloc = b => { let c = 0; for (const v of b) c = Math.max(c, Math.abs(v)); haut = Math.max(c, haut * .86); const db = 20 * Math.log10(haut + 1e-6); vu.querySelector('b').style.width = Math.max(0, Math.min(100, (db + 66) / .66)) + '%'; vu.dataset.v = db > -1.5 ? 'trop' : db < -52 ? 'bas' : 'bon'; vu.querySelector('em').textContent = db > -1.5 ? 'Trop fort' : db < -52 ? 'Faible' : 'Bien'; };
+      essaye = true; note.textContent = niveau ? 'Chante une note longue…' : 'Parle ou chante : tu dois t\'entendre.';
     } catch (e) { fin(erreurMicro(e)); }
     finally { go.disabled = false; montrer(); }
   });
-  const garder = bouton(corps, '', '', () => { direct = direct ? null : { niveau, fuite }; montrer(); dire(direct ? 'Tu t\'entendras corrigé à la prochaine prise.' : 'Autotune en direct coupé.', 3000); });
-  texte(corps, 'Ta prise reste enregistrée <b>sans</b> effet : tu pourras changer de niveau après.');
-  bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
+  const garder = bouton(corps, '', '', () => { direct = direct ? null : { niveau, fuite }; montrer(); afficher(); dire(direct ? 'Tu t\'entendras à la prochaine prise.' : 'Monitoring coupé.', 3000); });
+  curseur(corps, 'Volume dans mes écouteurs', 'retour', 0, 150, prefs.retour, v => v + ' %', v => { changer({ retour: v }); essai?.reglerRetour(retourActuel()); }, () => {});
+  curseur(corps, 'Réverb de confort', 'espace', 0, 60, prefs.espace, v => (v ? v + ' %' : 'Aucune'), v => { changer({ espace: v }); essai?.reglerRetour(retourActuel()); }, () => {});
+  texte(corps, '<b>Autotune dans les écouteurs</b>');
+  const g = document.createElement('div'); g.className = 'styles';
+  const montrer = () => {
+    [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', NOMS_NIVEAUX[i][0] === niveau));
+    go.textContent = essai ? 'Arrêter l\'essai' : 'Écouteurs branchés : essayer'; go.classList.toggle('or', !essai);
+    garder.hidden = !essaye && !direct; garder.textContent = direct ? 'Couper le monitoring' : 'L\'utiliser pour mes prises';
+  };
+  for (const [n, nom] of NOMS_NIVEAUX) { const b = document.createElement('button'); b.textContent = n ? nom : 'Voix nue'; b.onclick = async () => { niveau = n; if (direct) direct.niveau = n; montrer(); if (n) { await assurerCle(); valider(); } essai?.reglerDirect(reglageDirect(niveau, fuite)); }; g.append(b); }
+  corps.append(g);
+  texte(corps, 'Ta prise reste enregistrée <b>sans</b> réverb ni effet : tout se règle après.');
+  if (p) bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
   montrer();
 }
 
@@ -1365,6 +1409,7 @@ function reglages(p, choix = onglet) {
     o.append(b);
   }
   const page = document.createElement('div');
+  if (p.compo) bouton(corps, 'Ouvrir dans l\'atelier', 'or', () => { $('panneau').close(); ouvrirAtelier(p); });
   corps.append(o, page);
   ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
 }
@@ -1455,7 +1500,8 @@ function nommerPreset(p) {
 
 /* ---------- instruments ---------- */
 const idJeu = (p, prise) => `jeu-${prise}-${p.instrument}-${p.cale || 0}`;
-async function assurerJeu(p) { // refabrique le son des prises : seules les notes sont gardées
+async function assurerJeu(p, tempo = projet.tempo) { // refabrique le son des prises : seules les notes sont gardées
+  if (p.compo) return assurerCompo(p, tempo);
   if (!p.prises) return;
   for (const m of p.morceaux) {
     m.son = idJeu(p, m.prise);
@@ -1577,6 +1623,49 @@ async function finirJeu() {
   dire('Prise gardée.', 2000);
 }
 
+/* ---------- atelier : composer sa prod ---------- */
+async function assurerCompo(p, tempo) {
+  const c = p.compo, long = dureeCompo(c, tempo), id = signature(c, tempo);
+  if (Math.abs((c.long || 0) - long) > 1e-6) { // le morceau a changé de longueur : les coupes faites dans le studio sont gardées si possible
+    const [m, autre] = p.morceaux;
+    if (!m || (!autre && !m.decalage && Math.abs(m.duree - c.long) < .01)) p.morceaux = [{ ...(m || { id: nouvelId(), debut: 0, decalage: 0 }), duree: long }];
+    else { p.morceaux = p.morceaux.filter(x => x.decalage < long - .05).map(x => ({ ...x, duree: Math.min(x.duree, long - x.decalage) })); if (!p.morceaux.length) p.morceaux = [{ ...m, decalage: 0, duree: long }]; }
+    c.long = long;
+  }
+  for (const m of p.morceaux) m.son = id;
+  if (sons.has(id)) return;
+  const [g, d] = await rendreCompo(c, tempo), tampon = moteur.contexte().createBuffer(d === g ? 1 : 2, g.length, 44100); tampon.copyToChannel(g, 0); if (d !== g) tampon.copyToChannel(d, 1);
+  sons.set(id, { tampon, pics: moteur.calculerPics(tampon) });
+}
+const atelier = creerAtelier({
+  dire, ouvrirPanneau, bouton: (...a) => bouton(...a), texte: (...a) => texte(...a), id: () => nouvelId(), sauver: () => sauver(), tempo: () => projet.tempo || TEMPO, changerTempo: v => changerTempo(v),
+  cle: () => projet.cle, nomCle: k => nomCle(k), choisirCle: fini => { panneauCle({ apres: () => $('panneau').close() }); $('panneau').addEventListener('close', fini, { once: true }); },
+  fini: async (p, vide) => { // on range la prod dans le studio
+    if (!projet.pistes.includes(p)) return;
+    occupe = true; dire('Je range ta prod…', 0);
+    try { await assurerJeu(p); } catch (e) { console.warn(e); occupe = false; return dire('Ta prod est sauvegardée, mais son son n\'a pas pu être calculé. Ferme tes autres applis.', 6000); }
+    occupe = false; valider(); afficher(); dire(vide ? 'Aucun morceau posé : j\'ai répété ton motif.' : 'Ta prod est dans le studio.', 2500);
+  },
+});
+function ouvrirAtelier(p) { if (occupe || prise || jeu) return; if (moteur.joue()) pause(); moteur.reveiller().catch(() => {}); atelier.ouvrir(p); }
+function panneauAtelier() {
+  if (occupe) return; const p = projet.pistes.find(x => x.compo);
+  if (p && !accueil) return ouvrirAtelier(p);
+  if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+  const corps = ouvrirPanneau('Créer une prod'); $('fermer').textContent = 'Annuler'; texte(corps, 'Pars d\'un style déjà monté, avec batterie, basse et mélodie, puis change tout ce que tu veux.');
+  const g = grilleStyles(null, creerCompo); corps.append(g); bouton(corps, 'Partir de zéro', '', () => creerCompo(null));
+}
+async function creerCompo(style) {
+  if (occupe) return; occupe = true; moteur.reveiller().catch(() => {});
+  try {
+    if (!projet.tempo) { let r = null; if (prod()) { texte($('panneau-corps'), 'J\'écoute ta prod…'); await souffler(); r = analyserProd(); } projet.tempo = r?.bpm || (style ? RYTHMES[style].conseil : TEMPO); projet.premier = r?.premier || 0; reglerMetro(); }
+    if (!projet.cle && !prod()) projet.cle = { note: 9, gamme: 'mineur' };
+    const k = projet.cle && projet.cle.gamme !== 'toutes' ? projet.cle : { note: 9, gamme: 'mineur' }, compo = style ? compoDeStyle(style, projet.tempo, k, nouvelId) : compoVide(nouvelId); compo.long = dureeCompo(compo, projet.tempo);
+    const p = { id: nouvelId(), genre: 'compo', nom: style ? 'Prod ' + style : 'Ma prod', volume: .8, muet: false, compo, morceaux: [{ id: nouvelId(), son: signature(compo, projet.tempo), debut: projet.premier || 0, decalage: 0, duree: compo.long }] };
+    projet.pistes.push(p); accueil = false; $('panneau').close(); valider(); afficher(); occupe = false; ouvrirAtelier(p); if (style) atelier.lire();
+  } finally { occupe = false; }
+}
+
 /* ---------- bruitages ---------- */
 let rayonBruit = 'Montées';
 function panneauBruits() {
@@ -1662,6 +1751,7 @@ async function travailler(corps, mot, faire) {
 const voixOuProd = p => (STYLES[p.genre] ? p.genre : 'prod');
 
 function reglageVolume(p, corps) {
+  if (p.genre === 'voix') reglageRole(p, corps);
   const maxi = p.genre === 'voix' ? 200 : 100;
   curseur(corps, 'Volume', 'vol', 0, maxi, Math.round(p.volume * 100), v => v + ' %', v => { p.volume = v / 100; moteur.regler(p); }, () => { redessiner(); valider(); });
   const a = document.createElement('div'); a.className = 'actions';
@@ -1706,7 +1796,7 @@ for (const [nom, icone, lecons] of GUIDES) {
   b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); lireLecons(lecons); } }; $('guides').lastElementChild.append(b);
 }
 $('tempo').onclick = () => panneauTempo(); $('convertir').onclick = panneauConvertir;
-$('jouer').onclick = $('mon-instrument').onclick = () => panneauJouer(); $('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
+$('monitoring').onclick = () => panneauDirect(); $('piste-voix').onclick = panneauPiste; $('composer').onclick = $('ma-prod').onclick = panneauAtelier; $('jouer').onclick = $('mon-instrument').onclick = () => panneauJouer(); $('mixage').onclick = () => panneauMixage(); $('bruits').onclick = panneauBruits;
 document.querySelectorAll('.import').forEach(i => {
   i.onchange = () => { const f = i.files[0]; i.value = ''; importer(f); };
   i.parentElement.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); i.click(); } };
@@ -1718,7 +1808,7 @@ brancherCadran($('anneau'), {
   fin: finDeplacement,
 });
 addEventListener('keydown', e => {
-  if ($('panneau').open || e.target.closest('input,textarea')) return;
+  if ($('panneau').open || $('atelier').open || e.target.closest('input,textarea')) return;
   const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey;
   if (cmd && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); retablir(); }
   else if (cmd && k === 'z') { e.preventDefault(); annuler(); }

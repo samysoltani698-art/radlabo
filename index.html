@@ -41,6 +41,8 @@
   <symbol id="i-mixage" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 4v16M12 4v16M18 4v16" opacity=".5"/><path d="M3.5 14.5h5M9.5 8h5M15.5 16h5" stroke-width="4"/></g></symbol>
   <symbol id="i-bruit" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-convertir" viewBox="0 0 24 24"><path d="M4 9h14l-4-4.5M20 15H6l4 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-casque" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="2.5" y="13.5" width="5" height="7.5" rx="2" fill="currentColor"/><rect x="16.5" y="13.5" width="5" height="7.5" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-atelier" viewBox="0 0 24 24"><path d="M3 5h6v4H3zM11 5h4v4h-4zM7 10.5h9v4H7zM18 10.5h3v4h-3zM3 16h4v4H3zM12 16h9v4h-9z" fill="currentColor"/></symbol>
   <symbol id="i-clavier" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 12v7M15 12v7" stroke="currentColor" stroke-width="2"/><path d="M7.5 5h3v7h-3zM13.5 5h3v7h-3z" fill="currentColor"/></symbol>
   <symbol id="i-loupe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.5 15.5 4.5 4.5"/></g></symbol>
   <symbol id="i-texte" viewBox="0 0 24 24"><path d="M4 6h16M4 11h16M4 16h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
@@ -75,6 +77,7 @@
       <svg><use href="#i-prod"/></svg><span>Importer une prod<small>MP3, WAV ou M4A</small></span>
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
+    <button class="carte ligne atelier" id="ma-prod"><svg><use href="#i-atelier"/></svg><span>Créer une prod<small>Grille, notes, morceau, mixage</small></span></button>
     <div class="duo">
       <button class="carte voix" id="ma-voix"><svg><use href="#i-micro"/></svg><span>Ma voix<small>Enregistrer</small></span></button>
       <button class="carte beat" id="mon-beat"><svg><use href="#i-beat"/></svg><span>Batterie<small>Styles tout prêts</small></span></button>
@@ -99,16 +102,19 @@
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
     </label>
     <button class="pilule" id="beat"><svg><use href="#i-beat"/></svg>Batterie</button>
+    <button class="pilule" id="composer"><svg><use href="#i-atelier"/></svg>Atelier</button>
     <button class="pilule" id="jouer"><svg><use href="#i-clavier"/></svg>Instrument</button>
     <button class="pilule" id="mixage"><svg><use href="#i-mixage"/></svg>Mixage</button>
     <button class="pilule" id="bruits"><svg><use href="#i-bruit"/></svg>Bruitages</button>
     <button class="pilule" id="texte" aria-pressed="false"><svg><use href="#i-texte"/></svg>Texte</button>
     <button class="pilule" id="tempo"><svg><use href="#i-tempo"/></svg><span>Tempo</span></button>
     <button class="pilule" id="accorder" hidden><svg><use href="#i-accord"/></svg>Autotune</button>
+    <button class="pilule" id="monitoring"><svg><use href="#i-casque"/></svg>Monitoring</button>
     <button class="pilule" id="calage"><svg><use href="#i-calage"/></svg>Calage</button>
     </div>
     <canvas id="regle" aria-hidden="true"></canvas>
     <div id="pistes"></div>
+    <button id="piste-voix"><svg><use href="#i-micro"/></svg>Lead, topline, backs, ad-libs…</button>
   </section>
 </main>
 
@@ -141,6 +147,13 @@
 <dialog id="panneau" aria-labelledby="panneau-titre">
   <div class="tete"><h2 id="panneau-titre"></h2><button id="ecouter" class="pilule" aria-label="Lecture" hidden><svg><use href="#i-play"/></svg></button><button id="fermer" class="pilule">OK</button></div>
   <div id="panneau-corps"></div>
+</dialog>
+
+<dialog id="atelier" aria-label="Atelier">
+  <div class="at-tete"><button id="at-annuler" aria-label="Annuler"><svg><use href="#i-annuler"/></svg></button><button id="at-retablir" aria-label="Rétablir"><svg><use href="#i-retablir"/></svg></button><h2>Atelier</h2><button id="at-fermer" class="pilule or">Terminé</button></div>
+  <div class="onglets" id="at-pages" role="tablist"><button role="tab" data-page="grille">Grille</button><button role="tab" data-page="notes">Notes</button><button role="tab" data-page="morceau">Morceau</button><button role="tab" data-page="mixage">Mixage</button></div>
+  <div id="atelier-corps"></div>
+  <div class="at-pied"><div id="at-bpm"><button id="at-lent" aria-label="Plus lent">−</button><span><b></b><small>BPM</small></span><button id="at-vite" aria-label="Plus vite">+</button></div><button id="at-lire" aria-label="Lecture"><svg><use href="#i-play"/></svg></button><span id="at-quoi"></span></div>
 </dialog>
 
 <noscript>Radlabo a besoin de JavaScript pour fonctionner.</noscript>

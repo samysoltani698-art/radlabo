@@ -30,7 +30,8 @@ export async function ouvrirMicro() {
     piste.onmute = () => { muet = setTimeout(() => micro.surPerte?.(), 700); };
     piste.onunmute = () => clearTimeout(muet);
     // Fait entendre la voix corrigée en direct. surAlerte('siffle' ou 'fuite'), surNote({ note, ecart }).
-    let direct = null;
+    let direct = null, sortie = null, humide = null;
+    micro.reglerRetour = ({ volume = 1, reverb = 0 }) => { sortie?.gain.setTargetAtTime(volume, ac.currentTime, .02); humide?.gain.setTargetAtTime(reverb, ac.currentTime, .02); };
     micro.ecouter = async (reglage, surAlerte, surNote) => {
       if (!directs.has(ac)) directs.set(ac, ac.audioWorklet.addModule(new URL('./direct.worklet.js', import.meta.url)));
       await directs.get(ac);
@@ -38,10 +39,12 @@ export async function ouvrirMicro() {
       micro.taire();
       direct = new AudioWorkletNode(ac, 'direct', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1], processorOptions: reglage });
       direct.port.onmessage = ({ data }) => { if (data.alerte) { micro.taire(); surAlerte(data.alerte); } else if (data.note !== undefined) surNote?.(data); };
-      source.connect(direct).connect(sortieDirecte());
+      sortie = ac.createGain(); const salle = ac.createConvolver(), n = Math.round(ac.sampleRate * 1.3), b = ac.createBuffer(2, n, ac.sampleRate); humide = ac.createGain();
+      for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let g = 7 + k, bas = 0; for (let i = 0; i < n; i++) { g = (g * 16807) % 2147483647; bas += .45 * (g / 1073741823.5 - 1 - bas); d[i] = bas * (1 - i / n) ** 3; } }
+      salle.buffer = b; source.connect(direct).connect(sortie); sortie.connect(sortieDirecte()); sortie.connect(salle).connect(humide).connect(sortieDirecte()); micro.reglerRetour(reglage);
     };
     micro.reglerDirect = reglage => direct?.port.postMessage(reglage);
-    micro.taire = () => { if (!direct) return; source.disconnect(direct); direct.disconnect(); direct.port.onmessage = null; direct = null; };
+    micro.taire = () => { if (!direct) return; source.disconnect(direct); direct.disconnect(); direct.port.onmessage = null; direct = null; sortie.disconnect(); humide.disconnect(); sortie = humide = null; };
     micro.fermer = () => {
       if (!ouvert) return;
       micro.taire();
