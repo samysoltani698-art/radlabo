@@ -13,6 +13,9 @@ export function couper(p, m, t, id) {
 
 export const effacer = (p, m) => { p.morceaux = p.morceaux.filter(x => x !== m); };
 
+// Y a-t-il déjà quelque chose à cet endroit de la piste ?
+export const libre = (p, debut, duree) => !p.morceaux.some(o => o.debut < debut + duree - MINI && o.debut + o.duree > debut + MINI);
+
 // Après un déplacement : m recouvre ce qui se trouvait dessous.
 export function poser(p, m, nouvelId) {
   const a = m.debut, b = a + m.duree;

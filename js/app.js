@@ -885,7 +885,8 @@ function etatEdition() {
   const c = timeline.trouver(projet.pistes);
   if (!c) timeline.choisir(null);
   $('annuler').disabled = !passe.length; $('retablir').disabled = !futur.length;
-  $('couper').hidden = $('effacer').hidden = !c; $('aide').hidden = !!c;
+  $('couper').hidden = $('copier').hidden = $('effacer').hidden = !c; $('coller').hidden = !copie; $('aide').hidden = !!c;
+  $('aide').textContent = copie ? 'Touche où coller' : 'Touche un morceau'; $('edition').classList.toggle('choix', !!c); $('edition').classList.toggle('colle', !!copie);
   $('moins').disabled = timeline.zoome() === 1;
 }
 // Le morceau choisi, si la tête de lecture est dedans (à plus de 30 ms des bords).
@@ -900,6 +901,38 @@ function couper() {
   if (!c || occupe) return;
   timeline.choisir(montage.couper(c.p, c.m, c.t, nouvelId()).id);
   valider(); redessiner(); etatEdition();
+}
+/* ---------- copier, coller ---------- */
+let copie = null; // { piste, morceaux (à partir de zéro), long, projet, vu, suite }
+function copier(p, morceaux) {
+  if (occupe || !morceaux.length) return;
+  const d0 = Math.min(...morceaux.map(m => m.debut)), long = Math.max(...morceaux.map(m => m.debut + m.duree)) - d0;
+  // « suite » : si on colle sans toucher ailleurs, la copie se place juste après l'original.
+  copie = { piste: structuredClone({ ...p, morceaux: [] }), morceaux: morceaux.map(m => ({ ...m, debut: m.debut - d0 })), long, projet: projet.id, vu: moteur.ou(), suite: d0 + long - (p.ajust || 0) };
+  etatEdition(); dire('Copié. Touche l\'endroit où le mettre, puis Coller.', 4000);
+}
+async function coller() {
+  if (!copie || occupe || prise) return;
+  const k = copie, ailleurs = k.projet !== projet.id;
+  if (ailleurs && !['voix', 'prod'].includes(k.piste.genre)) return dire('Entre deux projets, seules les voix et les prods se collent.', 4500);
+  const t = Math.max(0, !ailleurs && Math.abs(moteur.ou() - k.vu) < .02 ? k.suite : moteur.ou()), origine = projet.pistes.find(p => p.id === k.piste.id);
+  // Sur sa piste si la place est libre, sinon sur une nouvelle : coller n'efface jamais rien.
+  let p = origine && (duo?.permis(origine.id) ?? true) && montage.libre(origine, t + (origine.ajust || 0), k.long) ? origine : null; const neuve = !p;
+  if (neuve) {
+    if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+    const base = k.piste.nom.replace(/ \(copie( \d+)?\)$/, ''), pris = new Set(projet.pistes.map(x => x.nom)); let nom = base;
+    if (pris.has(nom)) { nom = base + ' (copie)'; for (let n = 2; pris.has(nom); n++) nom = `${base} (copie ${n})`; }
+    p = { ...structuredClone(origine || k.piste), id: nouvelId(), nom, muet: false, morceaux: [] };
+  }
+  const neufs = k.morceaux.map(m => ({ ...m, id: nouvelId(), debut: t + (p.ajust || 0) + m.debut })), jouait = moteur.joue();
+  pause(); p.morceaux.push(...neufs); p.morceaux.sort((a, b) => a.debut - b.debut);
+  if (neuve) { const i = projet.pistes.indexOf(origine); projet.pistes.splice(i < 0 ? projet.pistes.length : i + 1, 0, p); }
+  occupe = true; let perdus = 0;
+  try { perdus = await chargerSons([p], projet.tempo); if (ailleurs) await accorderTout(projet); } finally { occupe = false; }
+  if (perdus) { p.morceaux = p.morceaux.filter(m => !neufs.includes(m)); if (neuve) projet.pistes = projet.pistes.filter(x => x !== p); copie = null; afficher(); return dire('Ce son n\'existe plus. Copie-le à nouveau.', 5000); }
+  moteur.allerA(t); Object.assign(k, { vu: t, suite: t + k.long });
+  timeline.choisir(neufs[0].id); valider(); afficher(); timeline.suivre(t); if (jouait) lire();
+  dire(neuve ? 'Collé sur une nouvelle piste.' : 'Collé.', 3000, ['Annuler', annuler]);
 }
 function effacerMorceau() {
   const c = timeline.trouver(projet.pistes);
@@ -933,6 +966,7 @@ timeline.brancherTimeline({
 });
 $('annuler').onclick = annuler; $('retablir').onclick = retablir;
 $('couper').onclick = couper; $('effacer').onclick = effacerMorceau;
+$('copier').onclick = () => { const c = timeline.trouver(projet.pistes); if (c) copier(c.p, [c.m]); }; $('coller').onclick = coller;
 $('plus').onclick = () => timeline.zoomer(2); $('moins').onclick = () => timeline.zoomer(.5);
 
 /* ---------- export ---------- */
@@ -1946,6 +1980,7 @@ function reglageVolume(p, corps) {
   if (p.genre === 'voix') reglageRole(p, corps); if (p.corde) texte(corps, 'L\'ampli se choisit dans <b>Effets</b>.');
   const maxi = p.genre === 'voix' ? 200 : 100;
   curseur(corps, 'Volume', 'vol', 0, maxi, Math.round(p.volume * 100), v => v + ' %', v => { p.volume = v / 100; moteur.regler(p); }, () => { redessiner(); valider(); });
+  if (p.morceaux.length) bouton(corps, 'Copier toute la piste', '', () => { $('panneau').close(); copier(p, p.morceaux); });
   const a = document.createElement('div'); a.className = 'actions';
   a.innerHTML = '<button class="pilule"></button><button class="pilule danger">Supprimer</button>';
   corps.append(a);
@@ -2057,6 +2092,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey;
   if (cmd && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); retablir(); }
   else if (cmd && k === 'z') { e.preventDefault(); annuler(); }
+  else if (cmd && k === 'c' && !accueil && !String(getSelection()) && timeline.trouver(projet.pistes)) { e.preventDefault(); $('copier').click(); }
+  else if (cmd && k === 'v' && !accueil && copie) { e.preventDefault(); coller(); }
   else if (cmd || e.altKey) return;
   else if (k === 'delete' || k === 'backspace') effacerMorceau();
   else if (k === 's') couper();
