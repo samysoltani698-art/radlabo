@@ -1,9 +1,12 @@
 // L'atelier : grille de pas, piano roll, morceau et mixage, sur tout l'écran.
 import * as moteur from './moteur.js';
 import { INSTRUMENTS as COUPS } from './batterie.js';
-import { INSTRUMENTS as JEUX, FAMILLES, instrumentDe, note, notesDe } from './instruments.js';
+import { INSTRUMENTS as JEUX, FAMILLES, instrumentDe, notesDe } from './instruments.js';
 import { BRUITS } from './bruitages.js';
-import { MAX, KITS, canalCoup, canalJeu, motifVide, sonDe, rendreBoucle, rendreCompo, dureePas, mesuresDe, mesuresMax } from './compo.js';
+import { lister, retirer } from './echantillons.js';
+import { boutonImport, enregistrer } from './mesSons.js';
+import * as stockage from './stockage.js';
+import { MAX, KITS, canalCoup, canalJeu, motifVide, sonDe, noteDe, jeuDe, rendreBoucle, rendreCompo, dureePas, mesuresDe, mesuresMax } from './compo.js';
 const $ = id => document.getElementById(id), el = (nom, classe = '', texte = '') => { const n = document.createElement(nom); if (classe) n.className = classe; if (texte) n.textContent = texte; if (nom === 'button') n.type = 'button'; return n; };
 const NOMS = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'], C = 36, L = 96, H = 32; // largeur d'un pas, des noms, hauteur d'une note
 const OUTILS = [['Normal', 1], ['Doux', .5], ['×2', 2], ['×3', 3], ['×4', 4]], LONGUEURS = [['1 pas', 1], ['2 pas', 2], ['1 temps', 4], ['2 temps', 8], ['1 mesure', 16]];
@@ -30,7 +33,7 @@ export function creerAtelier(app) { // app : ce que l'application prête (pannea
   function arreter() { tour++; joue = false; couper(); delete boite.dataset.joue; etat(); }
   let attente = 0;
   const rafraichir = () => { if (!joue) return; clearTimeout(attente); attente = setTimeout(() => joue && p && lancer(true), 60); };
-  const essayer = async x => { try { await moteur.reveiller(); moteur.jouerApart(tampon((d => [d, d])((x.type === 'jeu' ? note(x.instrument, x.midi ?? instrumentDe(x.instrument).bas + 12) : await sonDe(x)).slice(0, 44100 * 1.2).map((v, i, t) => v * Math.min(1, (t.length - i) / 4000))))); } catch (e) { console.warn(e); } };
+  const essayer = async x => { try { await moteur.reveiller(); moteur.jouerApart(tampon((d => [d, d])((x.type === 'jeu' ? await noteDe(x, x.midi ?? (x.son ? Math.round(x.base) : jeuDe(x).bas + 12)) : await sonDe(x)).slice(0, 44100 * (x.son ? 3 : 1.2)).map((v, i, t) => v * Math.min(1, (t.length - i) / 4000))))); } catch (e) { console.warn(e); } };
 
   /* ---------- changements ---------- */
   function changer(f, redessine = true) {
@@ -86,17 +89,17 @@ export function creerAtelier(app) { // app : ce que l'application prête (pannea
       g.append(r);
     }
     const m0 = () => motif(); ligneTete(g, n * C); corps.append(def);
-    const a = el('button', 'pilule grand', '+ Ajouter un son'); a.onclick = ajouter; corps.append(a);
+    const a = el('button', 'pilule grand', '+ Ajouter un son'); a.onclick = () => ajouter(); corps.append(a);
     corps.append(el('p', 'astuce', 'Touche une case pour poser un coup. Touche un nom pour changer le son.'));
   }
 
   function pageNotes() {
     motifs(); const jeux = compo().canaux.filter(x => x.type === 'jeu'), m = motif(), n = m.mesures * 16;
-    if (!jeux.length) { corps.append(el('p', 'astuce', 'Il faut un instrument pour écrire des notes.')); const a = el('button', 'pilule grand or', '+ Ajouter un instrument'); a.onclick = ajouter; return corps.append(a); }
+    if (!jeux.length) { corps.append(el('p', 'astuce', 'Il faut un instrument pour écrire des notes.')); const a = el('button', 'pilule grand or', '+ Ajouter un instrument'); a.onclick = () => ajouter(); return corps.append(a); }
     if (!jeux.some(x => x.id === canalId)) canalId = (jeux.find(x => m.notes[x.id]?.length) || jeux[0]).id;
     const x = canal(), k = cle(), c = el('div', 'puces fines'); for (const j of jeux) puce(c, j.nom, j.id === canalId, () => { canalId = j.id; dessiner(); }); corps.append(c);
     const o2 = el('div', 'puces fines'); for (const [nom, v] of LONGUEURS) puce(o2, nom, v === longueur, () => { longueur = v; dessiner(); }); o2.append(el('s')); puce(o2, 'Accords', accord, () => { accord = !accord; dessiner(); }); puce(o2, 'Notes justes', gammeSeule, () => { gammeSeule = !gammeSeule; dessiner(); }); puce(o2, app.nomCle(k), false, () => app.choisirCle(() => { if (p) dessiner(); })).classList.add('cle'); corps.append(o2);
-    const bas = instrumentDe(x.instrument).bas, dans = new Set(notesDe(k, 0, 7).map(v => v % 12)), l = m.notes[x.id] || [], lignes = [];
+    const bas = jeuDe(x).bas, dans = new Set(notesDe(k, 0, 7).map(v => v % 12)), l = m.notes[x.id] || [], lignes = [];
     for (let h = bas + 24; h >= bas - 12; h--) if (!gammeSeule || dans.has(h % 12) || l.some(q => q[0] === h)) lignes.push(h);
     for (const [h] of l) if (!lignes.includes(h)) lignes.push(h); lignes.sort((a, b) => b - a);
     const def = el('div', 'defile roll'), g = el('div', 'dedans'); def.append(g);
@@ -115,7 +118,7 @@ export function creerAtelier(app) { // app : ce que l'application prête (pannea
     g.onclick = ev => {
       if (performance.now() - lache.t < 400 && Math.hypot(ev.clientX - lache.x, ev.clientY - lache.y) < 12) return; // le même geste vient d'effacer ou de déplacer une note
       const v = ev.target.closest('.piste-notes'); if (!v) return; const q = Math.floor((ev.clientX - v.getBoundingClientRect().left) / C), h = +v.dataset.h; if (q < 0 || q >= n) return;
-      let hs = [h]; if (accord && !instrumentDe(x.instrument).seul) { const gam = notesDe({ note: k.note, gamme: k.gamme }, 0, 80), j = gam.indexOf(h); hs = j < 0 ? [h, h + (k.gamme === 'majeur' ? 4 : 3), h + 7] : [gam[j], gam[j + 2], gam[j + 4]]; }
+      let hs = [h]; if (accord && !jeuDe(x).seul) { const gam = notesDe({ note: k.note, gamme: k.gamme }, 0, 80), j = gam.indexOf(h); hs = j < 0 ? [h, h + (k.gamme === 'majeur' ? 4 : 3), h + 7] : [gam[j], gam[j + 2], gam[j + 4]]; }
       changer(() => { const t = motif().notes[x.id] ||= []; for (const y of hs) { const suite = t.filter(z => z[0] === y && z[1] > q).map(z => z[1]); if (!t.some(z => z[0] === y && z[1] <= q && z[1] + z[2] > q)) t.push([y, q, Math.min(longueur, n - q, ...suite.map(s => s - q))]); } }); if (!joue) essayer({ ...x, midi: h });
     };
     ligneTete(g, n * C); corps.append(def); def.arriver = () => { const hs = l.map(q => q[0]), vise = hs.length ? (Math.max(...hs) + Math.min(...hs)) / 2 : bas + 7; let i = lignes.findIndex(h => h <= vise); if (i < 0) i = 0; def.scrollTop = i * H - def.clientHeight / 2; };
@@ -148,26 +151,42 @@ export function creerAtelier(app) { // app : ce que l'application prête (pannea
   }
 
   /* ---------- panneaux ---------- */
-  function choixSon(c, depart, choisir) { // batterie, instruments ou bruitages
-    let genre = depart?.type || 'coup', fam = genre === 'jeu' ? instrumentDe(depart.instrument).famille : depart?.kit || 'trap', pris = null; const d = el('div', 'choix-son'); c.append(d);
+  function choixSon(c, depart, choisir, rouvrir) { // batterie, instruments, sons de l'utilisateur ou bruitages
+    let mes = null, genre = depart?.son ? 'son' : depart?.type || 'coup', fam = genre === 'son' ? (depart.type === 'jeu' ? 'notes' : 'coup') : genre === 'jeu' ? instrumentDe(depart.instrument).famille : depart?.kit || 'trap', pris = null; const d = el('div', 'choix-son'); c.append(d);
     const montrer = () => {
-      d.textContent = ''; const g = el('div', 'onglets'); for (const [t, nom, f] of [['coup', 'Batterie', 'trap'], ['jeu', 'Instruments', FAMILLES[0]], ['fx', 'Bruitages', Object.keys(BRUITS)[0]]]) { const b = el('button', '', nom); b.setAttribute('aria-selected', t === genre); b.onclick = () => { genre = t; fam = f; montrer(); }; g.append(b); } d.append(g);
-      const f = el('div', 'puces'), s = el('div', 'styles'); d.append(f, s); const fams = genre === 'coup' ? KITS : (genre === 'jeu' ? FAMILLES : Object.keys(BRUITS)).map(x => [x, x]); for (const [nom, v] of fams) puce(f, nom, v === fam, () => { fam = v; montrer(); });
+      d.textContent = ''; const g = el('div', 'onglets'); for (const [t, nom, f] of [['coup', 'Batterie', 'trap'], ['jeu', 'Instruments', FAMILLES[0]], ['son', 'Mes sons', 'coup'], ['fx', 'Bruitages', Object.keys(BRUITS)[0]]]) { const b = el('button', '', nom); b.setAttribute('aria-selected', t === genre); b.onclick = () => { genre = t; fam = f; montrer(); }; g.append(b); } d.append(g);
+      const f = el('div', 'puces'), s = el('div', 'styles'); d.append(f, s); if (genre === 'son') return pageMesSons(d, f, s); const fams = genre === 'coup' ? KITS : (genre === 'jeu' ? FAMILLES : Object.keys(BRUITS)).map(x => [x, x]); for (const [nom, v] of fams) puce(f, nom, v === fam, () => { fam = v; montrer(); });
       const sons = genre === 'coup' ? COUPS.map(([q, nom]) => [nom, { type: 'coup', kit: fam, quoi: q }]) : genre === 'jeu' ? Object.keys(JEUX).filter(j => JEUX[j].famille === fam).map(j => [j, { type: 'jeu', instrument: j }]) : Object.keys(BRUITS[fam]).map(q => [q, { type: 'fx', kit: fam, quoi: q }]);
       for (const [nom, v] of sons) puce(s, nom, JSON.stringify(v) === JSON.stringify(pris), () => { pris = v; essayer(v); for (const b of s.children) b.setAttribute('aria-pressed', b.textContent === nom); choisir(nom, v); });
-    }; montrer();
+    };
+    const valeur = s => (fam === 'notes' ? { type: 'jeu', instrument: 'Mon son', son: s.id, base: s.base } : { type: 'son', son: s.id });
+    function pageMesSons(d, f, s) {
+      for (const [nom, v] of [['Coup, dans la grille', 'coup'], ['Mélodie, dans les notes', 'notes']]) puce(f, nom, v === fam, () => { fam = v; montrer(); });
+      if (!mes) { lister().then(l => { mes = l; if (genre === 'son' && d.isConnected) montrer(); }).catch(() => { mes = []; }); return; }
+      if (!mes.length) d.append(el('p', '', 'Ajoute un kick, un sample ou ta propre voix. Tes sons restent sur ton appareil.'));
+      for (const x of mes) { const v = valeur(x); puce(s, x.nom, JSON.stringify(v) === JSON.stringify(pris), () => { pris = v; essayer(v); choisir(x.nom, v); montrer(); }); }
+      const choisi = mes.find(x => x.id === (pris || depart)?.son), fini = (x, mode) => rouvrir(x.nom, (fam = mode, valeur(x))); arreter();
+      boutonImport(app, d, fam, fini); app.bouton(d, 'Enregistrer un son', '', () => enregistrer(app, fam, fini));
+      if (choisi) app.bouton(d, `Retirer « ${choisi.nom} » de mes sons`, '', async () => {
+        await app.sauverVite(); const dans = (await stockage.lister('projets')).filter(p => JSON.stringify(p.pistes).includes(choisi.id)); if (dans.length || [JSON.stringify(compo()), ...passe, ...futur].some(t => t.includes(choisi.id))) return app.dire(dans.length ? `Ce son sert dans « ${dans[0].nom} ». Retire-le d'abord de la prod.` : 'Ce son peut encore servir avec ↶. Tu pourras le retirer en rouvrant l\'atelier.', 5000);
+        await retirer(choisi.id); mes = null; pris = null; choisir(null); montrer();
+      });
+    }
+    montrer(); if (depart?.son) mes = null;
   }
-  function ajouter() {
+  function ajouter(deja) {
     if (compo().canaux.length >= MAX.canaux) return app.dire(`${MAX.canaux} sons maximum.`);
     const c = app.ouvrirPanneau('Ajouter un son'); let pris = null; $('fermer').textContent = 'Annuler';
-    choixSon(c, null, (nom, v) => { pris = [nom, v]; b.disabled = false; b.textContent = 'Ajouter ' + nom; });
-    const b = app.bouton(c, 'Touche un son pour l\'écouter', 'or', () => { if (!pris) return; const [nom, v] = pris, id = app.id(); $('panneau').close(); changer(c => c.canaux.push(v.type === 'jeu' ? canalJeu(id, v.instrument) : { ...canalCoup(id, v.kit, v.quoi), type: v.type, nom, volume: v.type === 'fx' ? .5 : .75 })); if (v.type === 'jeu') { canalId = id; if (page === 'notes') dessiner(); } }); b.disabled = true;
+    const choisir = (nom, v) => { pris = nom && [nom, v]; b.disabled = !pris; b.textContent = pris ? 'Ajouter ' + nom : 'Touche un son pour l\'écouter'; }; choixSon(c, deja?.[1], choisir, (...a) => ajouter(a));
+    const b = app.bouton(c, 'Touche un son pour l\'écouter', 'or', () => { if (!pris) return; const [nom, v] = pris, id = app.id(); $('panneau').close(); changer(c => c.canaux.push(v.son ? { ...v, id, nom, volume: .75, pan: 0, muet: false } : v.type === 'jeu' ? canalJeu(id, v.instrument) : { ...canalCoup(id, v.kit, v.quoi), type: v.type, nom, volume: v.type === 'fx' ? .5 : .75 })); if (v.type === 'jeu') { canalId = id; if (page === 'notes') dessiner(); } }); b.disabled = true; if (Array.isArray(deja)) choisir(...deja);
   }
-  function optionsCanal(id) {
+  function optionsCanal(id, neuf) {
     const x = compo().canaux.find(y => y.id === id), c = app.ouvrirPanneau(x.nom), y = () => compo().canaux.find(z => z.id === id);
     if (x.type === 'jeu') app.bouton(c, 'Écrire les notes', 'or', () => { $('panneau').close(); canalId = id; page = 'notes'; dessiner(); etat(); });
     app.texte(c, '<b>Changer le son</b>');
-    choixSon(c, x, (nom, v) => { const jeu = v.type === 'jeu', avant = y().type === 'jeu'; if (jeu !== avant && compo().motifs.some(m => m.notes[id]?.length || m.pas[id]?.some(Boolean))) return app.dire(jeu ? 'Ce son joue des coups. Pour un instrument, ajoute un nouveau son.' : 'Ce son joue des notes. Pour un coup, ajoute un nouveau son.', 5000); changer(c => { const z = c.canaux.find(z => z.id === id); delete z.kit; delete z.quoi; delete z.instrument; Object.assign(z, v, { nom }); }); $('panneau-titre').textContent = nom; });
+    let hauteur = null; const reglerHauteur = () => { const z = y(), l = el('label', 'reglage', 'Hauteur'), o = el('output'), r = el('input'); hauteur = el('div'); r.type = 'range'; r.min = -12; r.max = 12; r.value = z.hauteur || 0; r.id = 'hauteur-son'; l.htmlFor = r.id; l.append(o); hauteur.append(l, r); place.append(hauteur); const montrer = () => { o.textContent = +r.value ? (r.value > 0 ? '+' : '') + r.value : 'Normale'; r.style.setProperty('--v', (+r.value + 12) / 24 * 100 + '%'); }; montrer(); r.oninput = montrer; r.onchange = () => { changer(() => { y().hauteur = +r.value; }); essayer(y()); }; };
+    const choisir = (nom, v) => { if (!nom) return; const jeu = v.type === 'jeu', avant = y().type === 'jeu'; if (jeu !== avant && compo().motifs.some(m => m.notes[id]?.length || m.pas[id]?.some(Boolean))) return app.dire(jeu ? 'Ce son joue des coups. Pour un instrument, ajoute un nouveau son.' : 'Ce son joue des notes. Pour un coup, ajoute un nouveau son.', 5000); changer(c => { const z = c.canaux.find(z => z.id === id); delete z.kit; delete z.quoi; delete z.instrument; delete z.son; delete z.base; delete z.hauteur; Object.assign(z, v, { nom }); }); $('panneau-titre').textContent = nom; if (!v.son) { hauteur?.remove(); hauteur = null; } else if (!hauteur) reglerHauteur(); };
+    choixSon(c, x, choisir, (...a) => optionsCanal(id, a)); const place = el('div'); c.append(place); if (x.son) reglerHauteur(); if (neuf) choisir(...neuf);
     app.bouton(c, 'Vider dans ce motif', '', () => { $('panneau').close(); changer(() => { delete motif().pas[id]; delete motif().notes[id]; }); });
     app.bouton(c, 'Supprimer ce son', '', () => { $('panneau').close(); seuls.delete(id); changer(c => { c.canaux = c.canaux.filter(z => z.id !== id); for (const m of c.motifs) { delete m.pas[id]; delete m.notes[id]; } }); app.dire('Son supprimé. ↶ pour le récupérer.', 2500); });
   }

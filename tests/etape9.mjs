@@ -19,13 +19,13 @@ const ouvrir = async () => {
 };
 let p = await ouvrir();
 const vue = n => p.screenshot({ path: join(vues, n + '.png') }), aller = async v => { await p.click(`#menu [data-vue=${v}]`); await p.waitForTimeout(250); }, dit = t => p.waitForFunction(t => document.getElementById('message').classList.contains('vu') && document.getElementById('message-texte').textContent.includes(t), t, { timeout: 9000 });
-assert(await p.isVisible('text=Prêt à créer')); assert.equal(await p.locator('.tuile').count(), 11);
+assert(await p.isVisible('text=Prêt à créer')); assert.equal(await p.locator('.tuile').count(), 12);
 await aller('projets'); assert(await p.isVisible('text=Aucun projet')); await p.click('text=Créer un son'); ok('menu et pages vides');
 /* profil et préférences */
 await aller('profil'); await p.click('text=Modifier'); await p.fill('#panneau input', '<i>Rad</i>'); await p.click('.couleurs button >> nth=2'); await vue('e9-identite'); await p.click('#panneau .or'); await p.waitForTimeout(200); assert.equal(await p.textContent('.identite h2'), '<i>Rad</i>');
 await p.click('.choix >> text=Long'); await p.click('.choix >> text=Moyen'); await p.click('.choix >> text=Oui'); await p.reload(); await p.waitForTimeout(400); assert.equal(await p.textContent('#salut h2'), 'Salut <i>Rad</i>'); await aller('profil'); assert.equal((await p.locator('.choix [aria-pressed=true]').allTextContents()).join(), 'Long,Oui,Moyen'); ok('profil et préférences gardés');
 /* guides */
-await aller('accueil'); await p.click('.guide >> nth=0'); await p.click('text=Suivant'); await p.click('text=Suivant'); await p.click('text="Compris"'); assert(await p.locator('#panneau').isHidden()); await p.click('.guide >> nth=4'); assert.equal(await p.locator('.exemples button').count(), 4); await p.click('#fermer'); ok('guides');
+await aller('accueil'); await p.click('.guide >> nth=1'); await p.click('text=Suivant'); await p.click('text=Suivant'); await p.click('text="Compris"'); assert(await p.locator('#panneau').isHidden()); await p.click('.guide >> nth=5'); assert.equal(await p.locator('.exemples button').count(), 4); await p.click('#fermer'); ok('guides');
 /* rythme depuis l'accueil, puis prise avec les préférences */
 await p.click('.tuile >> text=Drill'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(500); await p.click('#fermer'); assert(await p.isHidden('#menu')); if (await p.getAttribute('#lecture', 'aria-label') === 'Pause') await p.tap('#lecture');
 await p.tap('#debut'); await p.evaluate(() => { boucles.length = 0; }); await p.tap('#rec'); await p.waitForSelector('body.decompte'); await p.waitForTimeout(350); assert.match(await p.textContent('#temps'), /[78]/);

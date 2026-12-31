@@ -3,7 +3,7 @@ import * as stockage from './stockage.js';
 import { compoValable } from './compo.js';
 const ENTETE = 'RADLABO1';
 
-const sonsDe = p => [...new Set(p.pistes.filter(x => !x.motif && !x.prises && !x.compo).flatMap(x => x.morceaux.map(m => m.son)))]; // la batterie se refabrique
+const sonsDe = p => [...new Set(p.pistes.flatMap(x => (x.compo ? x.compo.canaux.map(c => c.son).filter(Boolean) : x.motif || x.prises ? [] : x.morceaux.map(m => m.son))))]; // la batterie se refabrique
 
 export async function creerArchive(projets) {
   const parts = [], liste = [];
@@ -11,7 +11,7 @@ export async function creerArchive(projets) {
     const s = await stockage.lire('sons', id);
     if (!s) continue;
     const b = new Blob([s.octets]);
-    liste.push({ id, type: s.type || '', taille: b.size }); parts.push(b);
+    liste.push({ id, type: s.type || '', taille: b.size, ...(s.nom ? { nom: s.nom, base: s.base } : {}) }); parts.push(b);
   }
   const tete = new TextEncoder().encode(JSON.stringify({ projets, sons: liste }));
   return new Blob([ENTETE, new Uint32Array([tete.length]), tete, ...parts], { type: 'application/octet-stream' });
@@ -46,7 +46,7 @@ export async function lireArchive(fichier, nouvelId) {
   let ou = 12 + long;
   for (const s of sons) {
     if (!nombre(s.taille) || s.taille < 0 || ou + s.taille > fichier.size) throw new Error('incomplet');
-    if (utiles.has(s.id) && !await stockage.lire('sons', s.id)) await stockage.ecrire('sons', { id: s.id, type: texte(s.type, 60), octets: await fichier.slice(ou, ou + s.taille).arrayBuffer() });
+    if (utiles.has(s.id) && !await stockage.lire('sons', s.id)) await stockage.ecrire('sons', { id: s.id, type: texte(s.type, 60), ...(String(s.id).startsWith('ech-') ? { nom: texte(s.nom, 24) || 'Mon son', base: nombre(s.base) ? s.base : 60 } : {}), octets: await fichier.slice(ou, ou + s.taille).arrayBuffer() });
     ou += s.taille;
   }
   for (const p of ajouts) await stockage.ecrire('projets', p);

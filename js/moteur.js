@@ -114,7 +114,8 @@ const gainDe = p => (p.muet ? 0 : force(p));
 // Autotune : la version corrigée est rangée à côté de l'originale. « avant » fait réentendre l'originale.
 let avant = false;
 export function comparer(oui) { avant = oui; }
-const tamponDe = (p, son) => (p.accord && !avant && son.corrige?.tampon) || son.tampon;
+// « brut » : réentendre la voix avant le nettoyage.
+const tamponDe = (p, son) => (avant !== 'brut' && ((p.accord && !avant && son.corrige?.tampon) || (p.propre && son.propre?.tampon))) || son.tampon;
 
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
 function lancer(p, g, sons, depuis, quand, c = ac) {

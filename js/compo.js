@@ -2,6 +2,7 @@
 import { RYTHMES, INSTRUMENTS as COUPS, creerMotif, echantillon } from './batterie.js';
 import { note, instrumentDe, notesDe, accordsDe } from './instruments.js';
 import { BRUITS, fabriquerBruit } from './bruitages.js';
+import { sonA } from './echantillons.js';
 const T = 44100, e = Math.exp;
 export const MAX = { canaux: 16, motifs: 12, mesures: 96, secondes: 300 };
 export const KITS = [['Trap', 'trap'], ['Drill', 'drill'], ['Boom bap', 'boombap'], ['Lo-fi', 'lofi'], ['R&B', 'rnb'], ['Pop', 'pop']];
@@ -17,8 +18,12 @@ export function signature(c, tempo) { // même contenu, même son
   return 'compo-' + (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36);
 }
 
+// Un instrument peut être un vrai instrument ou l'un des sons de l'utilisateur (x.son), joué plus grave ou plus aigu.
+export const jeuDe = x => (x.son ? { bas: Math.max(12, Math.min(96, Math.round(x.base) - 6)), fin: .08, seul: false } : instrumentDe(x.instrument));
+export const noteDe = async (x, midi) => (x.son ? sonA(x.son, midi - x.base + (x.hauteur || 0)) : note(x.instrument, midi));
 const coups = new Map();
-export async function sonDe(x) { // le son d'un coup : batterie ou bruitage
+export async function sonDe(x) { // le son d'un coup : batterie, bruitage ou son de l'utilisateur
+  if (x.type === 'son') return sonA(x.son, x.hauteur || 0);
   const cle = [x.type, x.kit, x.quoi].join('|');
   if (!coups.has(cle)) coups.set(cle, x.type === 'coup' ? await echantillon(x.kit, x.quoi) : BRUITS[x.kit]?.[x.quoi] ? fabriquerBruit(x.kit, x.quoi) : new Float32Array(1));
   return coups.get(cle);
@@ -37,10 +42,10 @@ export async function rendreMotif(c, m, tempo, { boucle = false, seuls = null } 
   for (const x of actifs) {
     const vol = x.volume * .8;
     if (x.type === 'jeu') {
-      const i = instrumentDe(x.instrument), l = [...(m.notes[x.id] || [])].sort((a, b) => a[1] - b[1]), k = 1 / (T * (i.seul ? .02 : i.fin / 4));
+      const i = jeuDe(x), l = [...(m.notes[x.id] || [])].sort((a, b) => a[1] - b[1]), k = 1 / (T * (i.seul ? .02 : i.fin / 4));
       for (const [j, [midi, p, dur]] of l.entries()) {
         let f = Math.min(p + dur, m.mesures * 16); if (i.seul) { const suite = l.slice(j + 1).find(y => y[1] > p); if (suite) f = Math.min(f, suite[1]); if (l[j + 1]?.[1] === p) continue; }
-        poser(note(x.instrument, midi), quand(p), Math.round((quand(f) - quand(p)) * T), k, vol * 1.25, x); if (++faits % 8 === 0) await souffler();
+        poser(await noteDe(x, midi), quand(p), Math.round((quand(f) - quand(p)) * T), k, vol * 1.25, x); if (++faits % 8 === 0) await souffler();
       }
     } else {
       const s = await sonDe(x), l = m.pas[x.id] || [];
@@ -96,6 +101,6 @@ export function compoDeStyle(style, tempo, cle, id) {
 /* ---------- vérification d'un fichier restauré ---------- */
 const nb = (v, a, b) => typeof v === 'number' && v >= a && v <= b, mot = v => typeof v === 'string' && v.length <= 80;
 export const compoValable = c => !!c && nb(c.vitesse, .5, 2) && nb(c.swing, 0, .45) && Array.isArray(c.canaux) && c.canaux.length <= MAX.canaux && Array.isArray(c.motifs) && c.motifs.length >= 1 && c.motifs.length <= MAX.motifs && !!c.plan && typeof c.plan === 'object'
-  && c.canaux.every(x => x && mot(x.id) && mot(x.nom) && nb(x.volume, 0, 1) && nb(x.pan, -1, 1) && (x.type === 'jeu' ? mot(x.instrument) : ['coup', 'fx'].includes(x.type) && mot(x.kit) && mot(x.quoi)))
+  && c.canaux.every(x => x && mot(x.id) && mot(x.nom) && nb(x.volume, 0, 1) && nb(x.pan, -1, 1) && (x.hauteur === undefined || nb(x.hauteur, -24, 24)) && (x.type === 'son' ? mot(x.son) : x.type === 'jeu' ? mot(x.instrument) && (x.son === undefined || (mot(x.son) && nb(x.base, 0, 127))) : ['coup', 'fx'].includes(x.type) && mot(x.kit) && mot(x.quoi)))
   && c.motifs.every(m => m && mot(m.id) && mot(m.nom) && [1, 2, 4].includes(m.mesures) && m.pas && m.notes && Object.values(m.pas).every(l => Array.isArray(l) && l.length <= 64 && l.every(v => v === null || nb(v, 0, 4))) && Object.values(m.notes).every(l => Array.isArray(l) && l.length <= 2000 && l.every(n => Array.isArray(n) && nb(n[0], 0, 127) && nb(n[1], 0, 63) && nb(n[2], 1, 64))))
   && Object.values(c.plan).every(l => Array.isArray(l) && l.length <= MAX.mesures && l.every(b => Number.isInteger(b) && nb(b, 0, MAX.mesures - 1)));

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { chromium, fauxMicro, fic, serveur, url, vues } from './outils.mjs';
+import { chromium, fauxMicro, fic, serveur, url, vues, outil } from './outils.mjs';
 const ok = t => console.log('✓', t), pres = (a, b, e, n = '') => assert(Math.abs(a - b) <= e, `${n} ${a} au lieu de ${b}`);
 const nav = await chromium.launch(), erreurs = [];
 const c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -39,7 +39,7 @@ console.log('  crête, niveau, couture, durée :', JSON.stringify(sons)); for (c
 const octets = await p.evaluate(async () => { const { creerWav, enEntiers } = await import('./js/micro.js'), b = await faireProd('Boom bap', 90, .4, 24); return [...new Uint8Array(creerWav(enEntiers(b.getChannelData(0)), 44100))]; });
 writeFileSync(fic('prod90.wav'), Buffer.from(octets));
 await p.locator('.import').last().setInputFiles(fic('prod90.wav')); await p.waitForSelector('.piste'); await vue('e5-studio0');
-await p.tap('#beat'); await p.waitForTimeout(250); await vue('e5-styles'); await p.click('.styles >> text=Boom bap'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(700);
+await outil(p, 'beat'); await p.waitForTimeout(250); await vue('e5-styles'); await p.click('.styles >> text=Boom bap'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(700);
 let pr = await projet(), b = pr.pistes[1]; assert.equal(pr.tempo, 90); pres(pr.premier, .4, .01); pres(b.morceaux[0].debut + b.morceaux[0].duree, 24, .01); assert.equal(await p.textContent('#tempo'), '90 BPM'); assert.equal(await p.getAttribute('#ecouter', 'aria-label'), 'Pause'); ok('batterie créée au tempo de la prod, sur toute sa longueur');
 assert(await p.locator('.grille .ici').count() === 1); await vue('e5-rythme'); ok('la case jouée s\'allume');
 /* instants des clics réellement entendus */
@@ -50,10 +50,10 @@ const clics = () => p.evaluate(async () => {
 });
 await p.click('#fermer');
 /* cases : charley en roulement, instantané, annulable */
-await p.tap('#beat'); await p.click('.instruments >> text=Charley'); await p.click('.grille button >> nth=1'); await p.click('.grille button >> nth=1'); assert.equal(await p.textContent('.grille button >> nth=1'), '×2'); await p.waitForTimeout(250); pr = await projet(); assert.equal(pr.pistes[1].motif.grille.charley[1], 2); assert.notEqual(pr.pistes[1].morceaux[0].son, b.morceaux[0].son); await vue('e5-charley');
+await outil(p, 'beat'); await p.click('.instruments >> text=Charley'); await p.click('.grille button >> nth=1'); await p.click('.grille button >> nth=1'); assert.equal(await p.textContent('.grille button >> nth=1'), '×2'); await p.waitForTimeout(250); pr = await projet(); assert.equal(pr.pistes[1].motif.grille.charley[1], 2); assert.notEqual(pr.pistes[1].morceaux[0].son, b.morceaux[0].son); await vue('e5-charley');
 for (let i = 0; i < 12; i++) { await p.click('.instruments >> text=Perc'); await p.click(`.grille button >> nth=${i}`); await p.waitForTimeout(220); }
 await p.click('#fermer'); for (let i = 0; i < 13; i++) { await p.tap('#annuler'); await p.waitForTimeout(90); } await p.waitForTimeout(300); pr = await projet(); assert(pr.pistes[1].motif.grille.charley[1] < 2); assert(!pr.pistes[1].motif.grille.perc.slice(0, 11).some(Boolean)); assert.equal(await p.evaluate(() => document.querySelectorAll('.piste.batterie').length), 1); ok('cases modifiables avec roulements, et annulables');
-await p.tap('#beat'); await p.click('.styles >> text=Trap'); await p.waitForTimeout(400); pr = await projet(); assert.equal(pr.pistes[1].motif.facteur, 2); await p.click('.styles >> text=Trap'); await p.waitForTimeout(400); assert.equal((await projet()).pistes[1].motif.version, 1); await p.click('#fermer'); ok('trap sur une prod à 90 : joué en double vitesse ; variante au 2e appui');
+await outil(p, 'beat'); await p.click('.styles >> text=Trap'); await p.waitForTimeout(400); pr = await projet(); assert.equal(pr.pistes[1].motif.facteur, 2); await p.click('.styles >> text=Trap'); await p.waitForTimeout(400); assert.equal((await projet()).pistes[1].motif.version, 1); await p.click('#fermer'); ok('trap sur une prod à 90 : joué en double vitesse ; variante au 2e appui');
 /* changer le tempo */
 await p.tap('#tempo'); await p.waitForTimeout(250); await vue('e5-tempo'); await p.click('.bpm button >> nth=1'); await p.waitForTimeout(300); pr = await projet(); assert.equal(pr.tempo, 91); pres(pr.pistes[1].morceaux[0].debut + pr.pistes[1].morceaux[0].duree, 24, .01);
 await p.click('text=Trouver le tempo'); await p.waitForSelector('text=Trouvé.'); assert.equal((await projet()).tempo, 90);

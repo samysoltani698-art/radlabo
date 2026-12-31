@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { chromium, fic, serveur, sf, url, vues } from './outils.mjs';
+import { chromium, fic, serveur, sf, url, vues, outil } from './outils.mjs';
 const ok = t => console.log('✓', t), pres = (a, b, e, n = '') => assert(Math.abs(a - b) <= e, `${n} ${a} au lieu de ${b}`);
 // gauche et droite différentes ; un bip net à 5 s pour vérifier le calage
 sf('-f', 'lavfi', '-i', "aevalsrc='0.3*sin(2*PI*220*t)+0.4*sin(2*PI*1000*t)*between(t,5,5.1)|0.15*sin(2*PI*330*t)':d=10:s=48000", fic('Été_à_Paris.wav'));
@@ -40,7 +40,7 @@ await exporter('wav', 'b.wav'); await p.click('#fermer'); let b = lire('b.wav');
 await p.locator('.piste > button').tap(); await p.getByRole('tab', { name: 'Effets' }).click(); await p.click('text=Lointain'); await p.click('#fermer');
 await p.tap('#tempo'); await p.click('text=Activer le métronome'); await p.click('#fermer');
 await exporter('wav', 'c.wav'); await p.click('#fermer'); b = lire('c.wav'); pres(b.length / 88200, reste + 2, .01, 'avec réverb'); assert(amp(b, 0, 220, reste + .1, reste + .4) > .0005); assert(amp(b, 0, 1600, 0, .05) < .02); ok('coupes et effets exportés, réverb qui s\'éteint, sans métronome');
-await p.tap('#beat'); await p.click('.styles >> text=Trap'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(300); await p.click('#fermer');
+await outil(p, 'beat'); await p.click('.styles >> text=Trap'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(300); await p.click('#fermer');
 await p.locator('.piste > button').first().tap(); await p.getByRole('tab', { name: 'Volume' }).click(); await p.click('text=Rendre muette'); await p.click('#fermer');
 await exporter('wav', 'd.wav'); await p.click('#fermer'); b = lire('d.wav'); assert(amp(b, 1, 330, .5, 3) < .01); let e = 0; for (const v of b) e += v * v; assert(Math.sqrt(e / b.length) > .05); ok('piste muette absente, batterie présente');
 await p.locator('.piste > button').nth(1).tap(); await p.getByRole('tab', { name: 'Volume' }).click(); await p.click('text=Rendre muette'); await p.click('#fermer'); await p.tap('#exporter'); await p.waitForSelector('text=muettes'); ok('tout muet : prévenu');

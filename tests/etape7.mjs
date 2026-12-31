@@ -1,7 +1,7 @@
 // Étape 7 : autotune, tonalité, avant/après, tutoriel.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, fauxMicro, fic, serveur, url, vues } from './outils.mjs';
+import { chromium, fauxMicro, fic, serveur, url, vues, outil } from './outils.mjs';
 import { suivre, corriger, voixExemple } from '../js/autotune.js';
 import { trouverTonalite, tonaliteDuNom } from '../js/tonalite.js';
 import { execFileSync } from 'node:child_process';
@@ -36,25 +36,25 @@ await p.evaluate(async () => {
   await s.ecrire('projets', { id: 'essai', version: 3, nom: 'Essai', texte: '', pistes: [{ id: 'p', genre: 'prod', nom: 'Ma prod', volume: .8, muet: false, morceaux: m('sp', 12) }, { id: 'v', genre: 'voix', nom: 'Voix 1', volume: 1, muet: false, plage: [0, voix.length / T], morceaux: m('sv', voix.length / T) }] });
   localStorage.setItem('radlabo-ouvert', 'essai');
 });
-await p.reload(); await p.waitForSelector('.piste.voix'); await p.waitForTimeout(400); assert(await p.isVisible('#calage')); await vue('e7-studio');
+await p.reload(); await p.waitForSelector('.piste.voix'); await p.waitForTimeout(400); assert(await p.isVisible('#g-voix')); await vue('e7-studio');
 const projet = async () => { await p.waitForTimeout(400); return p.evaluate(async () => (await import('./js/stockage.js')).lire('projets', 'essai')); };
 const pret = () => p.waitForFunction(() => !document.querySelector('.etat')?.textContent.includes('Je règle'), null, { timeout: 15000 });
 const exporter = async nom => { await p.tap('#exporter'); await p.click('.formats .wav'); await p.waitForSelector('text=C\'est prêt', { timeout: 30000 }); const [d] = await Promise.all([p.waitForEvent('download'), p.click('text=Télécharger')]); await d.saveAs(fic(nom)); await p.click('#fermer'); const b = execFileSync('ffmpeg', ['-v', 'error', '-i', fic(nom), '-f', 'f32le', '-ac', '1', '-ar', '44100', '-'], { maxBuffer: 1 << 28 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 // ce qu'on entend vraiment à la lecture
 const ecouter = async () => Float32Array.from(await p.evaluate(async () => { faux.retard = 0; faux.gain = 1; const { ouvrirMicro, assembler } = await import('./js/micro.js'), m = await import('./js/moteur.js'); if (m.joue()) document.getElementById('ecouter').click(); m.allerA(0); const mic = await ouvrirMicro(); document.getElementById('ecouter').click(); await new Promise(r => setTimeout(r, 4300)); document.getElementById('ecouter').click(); mic.fermer(); return [...assembler(mic.blocs)].map(v => +v.toFixed(5)); }));
 
-await p.tap('#accorder'); await p.waitForTimeout(250); await vue('e7-autotune0');
+await outil(p, 'accorder'); await p.waitForTimeout(250); await vue('e7-autotune0');
 await p.click('.niveaux >> text=Fort'); await p.waitForSelector('text=Je pense que ta prod'); await pret(); await vue('e7-autotune');
 let pr = await projet(); assert.equal((pr.cle.note + (pr.cle.gamme === 'mineur' ? 3 : 0)) % 12, 0); assert.equal(pr.pistes[1].accord, 'fort'); ok('tonalité trouvée toute seule au premier réglage');
 await p.click('#fermer'); await p.locator('.piste > button').first().tap(); await p.getByRole('tab', { name: 'Volume' }).click(); await p.click('text=Rendre muette'); await p.click('#fermer');
 let f = faussete(await exporter('fort.wav')); console.log('  export fort :', f.med.toFixed(1)); assert(f.med < 5 && f.n > 400); ok('la voix exportée est corrigée');
-await p.tap('#accorder'); f = faussete(await ecouter()); assert(f.med < 6, 'après ' + f.med); await p.getByRole('button', { name: 'Avant' }).click(); await p.waitForTimeout(200); f = faussete(await ecouter()); assert(f.med > 25, 'avant ' + f.med); await p.getByRole('button', { name: 'Après' }).click(); await p.click('#fermer'); ok('avant / après à l\'écoute');
+await outil(p, 'accorder'); f = faussete(await ecouter()); assert(f.med < 6, 'après ' + f.med); await p.getByRole('button', { name: 'Avant' }).click(); await p.waitForTimeout(200); f = faussete(await ecouter()); assert(f.med > 25, 'avant ' + f.med); await p.getByRole('button', { name: 'Après' }).click(); await p.click('#fermer'); ok('avant / après à l\'écoute');
 assert.equal(await p.evaluate(async () => { const s = await import('./js/stockage.js'), { creerWav, enEntiers } = await import('./js/micro.js'), { voixExemple } = await import('./js/autotune.js'), a = new Uint8Array((await s.lire('sons', 'sv')).octets), b = new Uint8Array(creerWav(enEntiers(voixExemple(44100)), 44100)); return a.length === b.length && a.every((v, i) => v === b[i]); }), true); ok('prise d\'origine intacte');
 /* rechargement, annuler, niveau */
 await p.reload(); await p.waitForSelector('.piste.voix'); await p.waitForSelector('text=Projet retrouvé'); f = faussete(await exporter('r.wav')); assert(f.med < 5); ok('réglage retrouvé après rechargement');
-await p.tap('#accorder'); await p.click('.niveaux >> text=Désactivé'); await p.click('#fermer'); assert.equal((await projet()).pistes[1].accord, undefined); f = faussete(await exporter('n.wav')); assert(f.med > 25); await p.tap('#annuler'); await p.waitForTimeout(600); assert.equal((await projet()).pistes[1].accord, 'fort'); f = faussete(await exporter('n2.wav')); assert(f.med < 5); ok('désactiver, annuler');
+await outil(p, 'accorder'); await p.click('.niveaux >> text=Désactivé'); await p.click('#fermer'); assert.equal((await projet()).pistes[1].accord, undefined); f = faussete(await exporter('n.wav')); assert(f.med > 25); await p.tap('#annuler'); await p.waitForTimeout(600); assert.equal((await projet()).pistes[1].accord, 'fort'); f = faussete(await exporter('n2.wav')); assert(f.med < 5); ok('désactiver, annuler');
 /* tonalité à la main et propositions */
-await p.tap('#accorder'); await p.click('.cle'); await p.waitForTimeout(200); await vue('e7-cle'); await p.click('.notes >> text="Do♯"'); await p.click('.styles >> text="Majeur"'); await p.waitForTimeout(900); pr = await projet(); assert.deepEqual([pr.cle.note, pr.cle.gamme], [1, 'majeur']);
+await outil(p, 'accorder'); await p.click('.cle'); await p.waitForTimeout(200); await vue('e7-cle'); await p.click('.notes >> text="Do♯"'); await p.click('.styles >> text="Majeur"'); await p.waitForTimeout(900); pr = await projet(); assert.deepEqual([pr.cle.note, pr.cle.gamme], [1, 'majeur']);
 await p.click('text=Trouver avec ma prod'); await p.waitForSelector('text=Mes 3 propositions', { timeout: 15000 }); await p.waitForTimeout(700); await vue('e7-propositions'); pr = await projet(); assert.equal((pr.cle.note + (pr.cle.gamme === 'mineur' ? 3 : 0)) % 12, 0); await p.click('text=Retour à l\'autotune'); ok('tonalité au choix, avec 3 propositions');
 /* tutoriel */
 await p.click('text=Apprendre à'); await p.waitForTimeout(250); await vue('e7-tuto1');

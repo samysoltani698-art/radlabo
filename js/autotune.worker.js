@@ -1,5 +1,6 @@
 // Calculs de l'autotune, à part, pour que l'écran reste fluide.
 import { suivre, corriger, voixExemple } from './autotune.js';
+import { nettoyer } from './nettoyage.js';
 import { trouverTonalite } from './tonalite.js';
 
 const analyses = new Map(); // la hauteur d'une prise ne se mesure qu'une fois
@@ -9,6 +10,7 @@ const actions = {
     if (!analyses.has(son)) { if (analyses.size > 7) analyses.delete(analyses.keys().next().value); analyses.set(son, suivre(x, taux)); }
     return corriger(x, taux, analyses.get(son), reglage);
   },
+  nettoyer: ({ x, taux, force, de, a }) => nettoyer(x, taux, force, de, a),
   tonalite: ({ x, taux }) => trouverTonalite(x, taux),
   exemple({ taux, niveau }) {
     exemple ??= { x: voixExemple(taux) };

@@ -1,7 +1,7 @@
 // Étape 8 : autotune en direct (essai).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, fauxMicro, fic, serveur, sf, url, vues } from './outils.mjs';
+import { chromium, fauxMicro, fic, serveur, sf, url, vues, outil } from './outils.mjs';
 import { suivre } from '../js/autotune.js';
 const ok = t => console.log('✓', t);
 const faussete = (x, taux) => { const L = [0, 2, 4, 5, 7, 9, 11], e = []; for (const m of suivre(Float32Array.from(x), taux).hauteur) if (!isNaN(m)) e.push(100 * Math.min(...[-1, 0, 1, 2].map(k => Math.floor(m) + k).filter(q => L.includes(((q % 12) + 12) % 12)).map(q => Math.abs(q - m)))); return e.sort((a, b) => a - b)[e.length >> 1]; };
@@ -35,7 +35,7 @@ ok('correction en direct : juste, sans clic, moins de 5 ms de calcul');
 await p.locator('.import').last().setInputFiles(fic('prod Am.wav')); await p.waitForSelector('.piste'); await p.waitForTimeout(300);
 const prendre = async s => { await p.tap('#rec'); await p.waitForFunction(() => document.body.classList.contains('prise') && !document.body.classList.contains('decompte'), null, { timeout: 9000 }); await p.waitForTimeout(s * 1000); };
 await prendre(1.5); await p.tap('#rec'); await p.waitForSelector('.piste.voix'); await p.waitForTimeout(400);
-await p.tap('#accorder'); await p.click('text=En direct dans'); await p.waitForTimeout(250); assert.equal(await p.textContent('.retard b'), '78 ms'); assert.equal(await p.getAttribute('.retard', 'data-v'), 'long'); await vue('e8-avant'); ok('retard annoncé avant l\'essai');
+await outil(p, 'accorder'); await p.click('text=En direct dans'); await p.waitForTimeout(250); assert.equal(await p.textContent('.retard b'), '78 ms'); assert.equal(await p.getAttribute('.retard', 'data-v'), 'long'); await vue('e8-avant'); ok('retard annoncé avant l\'essai');
 await p.click('text=Écouteurs branchés'); await p.waitForSelector('text=Tu chantes vers', { timeout: 8000 }); await p.waitForTimeout(900); await vue('e8-essai');
 const niveau = () => p.evaluate(async () => { const m = await import('./js/moteur.js'); let x = 0; for (let i = 0; i < 30; i++) { x = Math.max(x, m.niveau()); await new Promise(r => setTimeout(r, 25)); } return x; });
 await p.click('.styles >> text="Fort"'); await p.click('text=L\'utiliser pour mes prises'); await p.click('text=Arrêter l\'essai'); await p.waitForTimeout(200); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); ok('essai avec note affichée, micro refermé'); await p.click('#fermer');
@@ -47,8 +47,8 @@ const r = await p.evaluate(async () => { const s = await import('./js/stockage.j
 assert.equal(r.accord, 'fort'); assert.equal(r.cle.gamme, 'mineur'); assert.equal(r.cle.note, 9); const f = faussete(r.x, 44100); assert(f > 20, 'prise brute ' + f); ok('prise gardée sans effet, avec le même niveau réglable après');
 /* haut-parleur : refusé ; écouteurs débranchés : coupé */
 await p.evaluate(() => { faux.gain = .02; faux.retard = .06; });
-await p.tap('#accorder'); await p.click('text=En direct dans'); await p.click('text=Écouteurs branchés'); await p.waitForSelector('text=Ton micro entend le son', { timeout: 9000 }); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); assert(await p.locator('text=L\'utiliser pour').isHidden()); ok('haut-parleur reconnu : essai coupé, sans sifflement');
+await outil(p, 'accorder'); await p.click('text=En direct dans'); await p.click('text=Écouteurs branchés'); await p.waitForSelector('text=Ton micro entend le son', { timeout: 9000 }); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); assert(await p.locator('text=L\'utiliser pour').isHidden()); ok('haut-parleur reconnu : essai coupé, sans sifflement');
 await p.evaluate(() => { faux.gain = 0; }); await p.click('text=Écouteurs branchés'); await p.waitForSelector('text=Tu chantes vers', { timeout: 8000 }); await p.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))); await p.waitForSelector('text=Tes écouteurs ont changé'); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); ok('écouteurs débranchés : retour coupé');
-await p.tap('#accorder'); await p.click('text=En direct dans'); await p.click('text=Écouteurs branchés'); await p.waitForTimeout(500); await p.click('#fermer'); await p.waitForTimeout(1200); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); ok('fermer le panneau ferme le micro');
+await outil(p, 'accorder'); await p.click('text=En direct dans'); await p.click('text=Écouteurs branchés'); await p.waitForTimeout(500); await p.click('#fermer'); await p.waitForTimeout(1200); assert.equal(await p.evaluate(() => faux.piste.readyState), 'ended'); ok('fermer le panneau ferme le micro');
 assert.deepEqual(erreurs, []); ok('aucune erreur dans la console');
 await nav.close(); serveur.close();

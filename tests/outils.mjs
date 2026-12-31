@@ -49,3 +49,6 @@ export const fauxMicro = () => {
     return s.stream;
   };
 };
+
+// Un outil du studio : on ouvre d'abord son tiroir, « Ajouter » ou « Ma voix ».
+export const outil = async (p, id) => { await p.tap(['nettoyer', 'accorder', 'habiller', 'calage', 'monitoring'].includes(id) ? '#g-voix' : '#g-ajouter'); await p.click('#' + id); };

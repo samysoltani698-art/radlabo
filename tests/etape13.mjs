@@ -1,7 +1,7 @@
 // Étape 13 : presets, effets, bruitages, mixage automatique et finition.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, fic, serveur, sf, url, vues } from './outils.mjs';
+import { chromium, fic, serveur, sf, url, vues, outil } from './outils.mjs';
 const ok = t => console.log('✓', t);
 sf('-f', 'lavfi', '-i', "aevalsrc='0.75*sin(2*PI*110*t)*(0.4+0.6*abs(sin(t*4)))+0.2*sin(2*PI*880*t)':d=20:s=44100", fic('Nuit_140bpm_Am.wav'));
 const nav = await chromium.launch(), erreurs = [], c = await nav.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true }), p = await c.newPage();
@@ -58,6 +58,6 @@ console.log(' ', JSON.stringify(son)); assert(Math.abs(son.fort.L + 9.5) < 1.5, 
 await p.tap('#annuler'); await attendre(300); await p.tap('#annuler'); await attendre(300); pr = await projet(); assert.equal(pr.maitre, undefined); assert.equal(pr.pistes[0].volume, .8); await p.tap('#retablir'); await attendre(300); assert.equal((await projet()).maitre.style, 'Équilibré'); ok('mixage annulable d\'un geste');
 
 /* bruitages */
-await p.tap('#bruits'); await p.click('.puces >> text="Impacts"'); await p.click('[aria-label="Écouter Impact cinéma"]'); await vue('m-bruits'); await p.click('[aria-label="Ajouter Impact cinéma"]'); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 4); await p.click('[aria-label="Ajouter Boum"]'); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 5); await p.click('#fermer'); await p.reload(); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 5); await attendre(300); assert.equal(await p.textContent('#nom-projet'), 'Nuit 140bpm Am'); await p.tap('#lecture'); await attendre(400); assert.equal(await p.getAttribute('#lecture', 'aria-label'), 'Pause'); ok('bruitages posés, gardés après rechargement');
+await outil(p, 'bruits'); await p.click('.puces >> text="Impacts"'); await p.click('[aria-label="Écouter Impact cinéma"]'); await vue('m-bruits'); await p.click('[aria-label="Ajouter Impact cinéma"]'); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 4); await p.click('[aria-label="Ajouter Boum"]'); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 5); await p.click('#fermer'); await p.reload(); await p.waitForFunction(() => document.querySelectorAll('.piste').length === 5); await attendre(300); assert.equal(await p.textContent('#nom-projet'), 'Nuit 140bpm Am'); await p.tap('#lecture'); await attendre(400); assert.equal(await p.getAttribute('#lecture', 'aria-label'), 'Pause'); ok('bruitages posés, gardés après rechargement');
 await p.setViewportSize({ width: 320, height: 568 }); await vue('m-petit'); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 assert.deepEqual(erreurs, []); ok('aucune erreur dans la console'); await nav.close(); serveur.close();

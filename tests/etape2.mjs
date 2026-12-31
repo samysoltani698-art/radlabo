@@ -1,7 +1,7 @@
 // Étape 2 : enregistrement, calage, texte. Un faux micro réécoute la sortie avec un retard connu.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium, fauxMicro, fic, serveur, sf, url, vues } from './outils.mjs';
+import { chromium, fauxMicro, fic, serveur, sf, url, vues, outil } from './outils.mjs';
 // Prod : un bip court toutes les secondes, pour mesurer le calage au millième.
 sf('-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*1000*t)*lt(mod(t,1),0.02)':d=6:s=48000", fic('bips.wav'));
 const nav = await chromium.launch(), erreurs = [], ok = t => console.log('✓', t);
@@ -41,7 +41,7 @@ await p.tap('#rec'); await p.waitForTimeout(300); await vue('e2-avant'); await p
 assert.equal(await pistes(), 1); assert.equal(await p.locator('body.prise').count(), 0); ok('micro refusé : message clair, rien de cassé');
 /* mesure impossible */
 await p.evaluate(() => { faux.mode = 'sourd'; });
-await p.tap('#calage'); await p.click('text=Mesurer'); await p.waitForSelector('text=Pas réussi', { timeout: 12000 }); ok('bips non entendus : aucune fausse mesure');
+await outil(p, 'calage'); await p.click('text=Mesurer'); await p.waitForSelector('text=Pas réussi', { timeout: 12000 }); ok('bips non entendus : aucune fausse mesure');
 /* mesure avec un retard type téléphone */
 await p.evaluate(() => { faux.mode = 'boucle'; });
 await p.click('text=Réessayer'); await p.waitForSelector('text=C\'est calé', { timeout: 12000 }); await p.waitForTimeout(250); await vue('e2-cale');

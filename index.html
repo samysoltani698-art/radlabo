@@ -23,6 +23,7 @@
   <symbol id="i-micro" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g></symbol>
   <symbol id="i-prod" viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7.5v9M21 10v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-beat" viewBox="0 0 24 24"><g fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><g opacity=".45"><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></g></g></symbol>
+  <symbol id="i-propre" viewBox="0 0 24 24"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14l1 2.6 2.6 1-2.6 1L18 21.2l-1-2.6-2.6-1 2.6-1z" fill="currentColor"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-moins" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-annuler" viewBox="0 0 24 24"><path d="M8.5 4.5 4 9l4.5 4.5M4.5 9H14a5.5 5.5 0 0 1 0 11h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -73,6 +74,7 @@
 
   <section id="accueil">
     <div id="salut"><h2></h2><p></p></div>
+    <div id="decouvrir" hidden><button class="carte ligne"><svg><use href="#i-play"/></svg><span>Faire un son test<small>Visite guidée, environ 3 minutes</small></span></button><button class="croix" aria-label="Ignorer la visite">×</button></div>
     <label class="carte principale" tabindex="0" role="button">
       <svg><use href="#i-prod"/></svg><span>Importer une prod<small>MP3, WAV ou M4A</small></span>
       <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
@@ -86,10 +88,10 @@
       <button class="carte jeu" id="mon-instrument"><svg><use href="#i-clavier"/></svg><span>Instruments<small>Piano, 808, synthés</small></span></button>
       <button class="carte mots" id="mon-texte"><svg><use href="#i-texte"/></svg><span>Mon texte<small>À lire en chantant</small></span></button>
     </div>
-    <button class="carte ligne" id="convertir"><svg><use href="#i-convertir"/></svg><span>Convertir un fichier<small>Vidéo ou son vers MP3, WAV</small></span></button>
     <div id="projets"></div>
     <div id="rythmes"><h2>Démarre avec un rythme</h2><div class="defile"></div></div>
     <div id="guides"><h2>Apprends en 1 minute</h2><div class="defile"></div></div>
+    <button class="carte ligne" id="convertir"><svg><use href="#i-convertir"/></svg><span>Convertir un fichier<small>Vidéo ou son vers MP3, WAV</small></span></button>
   </section>
 
   <section id="v-projets" class="vue" hidden></section>
@@ -98,19 +100,11 @@
 
   <section id="studio" hidden>
     <div class="outils">
-    <label class="pilule" id="ajout" tabindex="0" role="button"><svg><use href="#i-plus"/></svg>Prod
-      <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
-    </label>
-    <button class="pilule" id="beat"><svg><use href="#i-beat"/></svg>Batterie</button>
-    <button class="pilule" id="composer"><svg><use href="#i-atelier"/></svg>Atelier</button>
-    <button class="pilule" id="jouer"><svg><use href="#i-clavier"/></svg>Instrument</button>
-    <button class="pilule" id="mixage"><svg><use href="#i-mixage"/></svg>Mixage</button>
-    <button class="pilule" id="bruits"><svg><use href="#i-bruit"/></svg>Bruitages</button>
+    <button class="pilule" id="g-ajouter"><svg><use href="#i-plus"/></svg>Ajouter</button>
+    <button class="pilule" id="g-voix"><svg><use href="#i-micro"/></svg>Ma voix</button>
     <button class="pilule" id="texte" aria-pressed="false"><svg><use href="#i-texte"/></svg>Texte</button>
     <button class="pilule" id="tempo"><svg><use href="#i-tempo"/></svg><span>Tempo</span></button>
-    <button class="pilule" id="accorder" hidden><svg><use href="#i-accord"/></svg>Autotune</button>
-    <button class="pilule" id="monitoring"><svg><use href="#i-casque"/></svg>Monitoring</button>
-    <button class="pilule" id="calage"><svg><use href="#i-calage"/></svg>Écouteurs</button>
+    <button class="pilule" id="mixage"><svg><use href="#i-mixage"/></svg>Mixage</button>
     </div>
     <canvas id="regle" aria-hidden="true"></canvas>
     <div id="pistes"></div>
@@ -144,6 +138,26 @@
 </footer>
 
 <input id="restaurer" type="file" hidden aria-label="Fichier de sauvegarde">
+<dialog id="tiroir" aria-labelledby="tiroir-titre">
+  <div class="tete"><h2 id="tiroir-titre"></h2><button id="tiroir-fermer" class="pilule">Fermer</button></div>
+  <div class="tiroir" id="t-ajouter">
+    <label id="ajout" tabindex="0" role="button"><svg><use href="#i-prod"/></svg><span>Importer une prod<small>Un fichier MP3, WAV ou M4A</small></span>
+      <input class="import" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
+    </label>
+    <button id="beat"><svg><use href="#i-beat"/></svg><span>Batterie<small>Un rythme tout prêt</small></span></button>
+    <button id="composer"><svg><use href="#i-atelier"/></svg><span>Atelier<small>Composer ta propre prod</small></span></button>
+    <button id="jouer"><svg><use href="#i-clavier"/></svg><span>Instrument<small>Jouer au doigt et enregistrer</small></span></button>
+    <button id="bruits"><svg><use href="#i-bruit"/></svg><span>Bruitages<small>Montées, impacts, ambiances</small></span></button>
+  </div>
+  <div class="tiroir" id="t-voix">
+    <button id="nettoyer" class="or"><svg><use href="#i-propre"/></svg><span>Nettoyer le son<small>Enlever le souffle et les bruits</small></span></button>
+    <button id="accorder" hidden><svg><use href="#i-accord"/></svg><span>Autotune<small>Chanter juste, ou effet robot</small></span></button>
+    <button id="habiller" hidden><svg><use href="#i-bruit"/></svg><span>Effets<small>Styles d'artistes, réverb, écho</small></span></button>
+    <button id="calage"><svg><use href="#i-calage"/></svg><span>Écouteurs<small>AirPods, micro et décalage</small></span></button>
+    <button id="monitoring"><svg><use href="#i-casque"/></svg><span>Monitoring<small>T'entendre pendant la prise</small></span></button>
+  </div>
+</dialog>
+<div id="visite" role="region" aria-label="Visite guidée" hidden></div>
 <dialog id="panneau" aria-labelledby="panneau-titre">
   <div class="tete"><h2 id="panneau-titre"></h2><button id="ecouter" class="pilule" aria-label="Lecture" hidden><svg><use href="#i-play"/></svg></button><button id="fermer" class="pilule">OK</button></div>
   <div id="panneau-corps"></div>
