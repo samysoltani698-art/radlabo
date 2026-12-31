@@ -1382,6 +1382,7 @@ $('exporter').onclick = panneauExport;
 const communaute = communauteActive ? creerCommunaute({
   page: $('v-communaute'), dire, ouvrirPanneau, fermer: () => $('panneau').close(), bouton, texte, quand,
   projets: async () => (await lireProjets()).filter(dureeDe), voir: voirCommunaute, choisirProjet: async id => { await moteur.reveiller().catch(() => {}); await ouvrir(id); if (!accueil) publierProjet(); }, debloquer: () => pause(),
+  onglet: $('menu').querySelector('[data-vue=communaute]'), libre: () => accueil && !occupe && !prise,
 }) : null;
 $('menu').querySelector('[data-vue=communaute]').hidden = !communaute;
 for (const b of $('menu').children) b.onclick = () => allerVue(b.dataset.vue);

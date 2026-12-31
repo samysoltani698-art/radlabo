@@ -8,7 +8,8 @@ const el = (balise, classe = '', mot = '') => { const e = document.createElement
 const icone = n => `<svg><use href="#i-${n}"/></svg>`;
 const minutes = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
-export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, texte, quand, projets, choisirProjet, voir, debloquer }) {
+export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, texte, quand, projets, choisirProjet, voir, debloquer, onglet, libre }) {
+  let nouveautes = null, veille = 0; // null : le serveur ne sait pas encore les compter
   let moi = null, genre = 'son', liste = [], fini = false, tour = 0, liens = new Map(), encours = null, codeRecu = '', aFinir = false, retour = serveur.lireRetour(); // aFinir : connecté avec Google, mais pas encore membre
   const audio = new Audio(); audio.preload = 'none';
 
@@ -104,9 +105,9 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     if (!moi.google && await serveur.googleActif()) boutonGoogle(c, 'Relier mon compte Google', { lier: true });
     if (moi.google) texte(c, 'Relié à ton compte Google.');
     bouton(c, 'Les règles', '', () => panneauRegles(panneauCompte));
-    bouton(c, 'Se déconnecter', '', () => { serveur.sortir(); moi = null; fermer(); arreter(); afficher(); });
+    bouton(c, 'Se déconnecter', '', () => { serveur.sortir(); moi = null; nouveautes = null; pastilles(); fermer(); arreter(); afficher(); });
     const s = bouton(c, 'Supprimer mon compte', 'danger', null);
-    confirmer(s, 'Effacer mon compte et mes sons ?', async () => { await serveur.supprimerCompte(); moi = null; fermer(); arreter(); afficher(); dire('Ton compte est supprimé.', 3500); });
+    confirmer(s, 'Effacer mon compte et mes sons ?', async () => { await serveur.supprimerCompte(); moi = null; nouveautes = null; pastilles(); fermer(); arreter(); afficher(); dire('Ton compte est supprimé.', 3500); });
   }
 
   /* ---------- administrateur ---------- */
@@ -117,7 +118,7 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     bouton(c, 'Envoyer', 'or', () => partager(`Rejoins-moi sur Radlabo ! Ton code d'invitation : ${code.replace(/(.{5})/, '$1-')}\n${location.origin}${location.pathname}#invitation=${code}`, 'Invitation Radlabo'));
   }
   async function panneauSignalements() {
-    const l = await serveur.appeler('liste_signalements'), c = ouvrirPanneau('Signalements'); moi.signalements = l.length;
+    const l = await serveur.appeler('liste_signalements'), c = ouvrirPanneau('Signalements'); moi.signalements = l.length; pastilles();
     if (!l.length) texte(c, 'Rien à vérifier. Tout va bien !');
     for (const s of l) {
       const d = el('div', 'signal'); d.append(el('b', '', s.raison), el('p', '', `${s.pseudo} : ${s.texte}`), el('small', '', `Signalé par ${s.par}, ${quand(s.cree)}`));
@@ -283,23 +284,51 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
       bouton(page, 'Entrer mon code', 'or', () => panneauInscription(true)); bouton(page, 'Se déconnecter', '', () => { serveur.sortir(); aFinir = false; afficher(); });
       const e = bouton(page, 'Effacer ce compte', 'lien', null); confirmer(e, 'Appuie encore pour effacer', async () => { await serveur.supprimerCompte(); aFinir = false; afficher(); dire('Compte effacé.', 2500); }); return;
     }
-    const h = el('div', 'titre'), c = el('button', 'rond-compte'); h.append(el('h2', 'grand-titre', 'Communauté'), c); page.append(h);
-    if (moi) { c.append(avatar(moi)); if (moi.signalements) c.append(el('i', 'pastille', moi.signalements)); } c.setAttribute('aria-label', 'Mon compte'); c.onclick = () => moi && panneauCompte();
+    const h = el('div', 'titre'), c = el('button', 'rond-compte'), k = el('button', 'cloche'); h.append(el('h2', 'grand-titre', 'Communauté'), k, c); page.append(h);
+    k.innerHTML = icone('cloche'); k.onclick = () => agir(k, panneauActivite);
+    if (moi) { c.append(avatar(moi)); } c.setAttribute('aria-label', 'Mon compte'); c.onclick = () => moi && panneauCompte();
     const o = el('div', 'onglets'); o.setAttribute('role', 'group'); for (const [g, mot] of [['son', 'Sons'], ['discussion', 'Discussions']]) { const b = el('button', '', mot); b.setAttribute('aria-pressed', g === genre); b.onclick = () => { if (genre === g) return; genre = g; arreter(); afficher(); charger(); }; o.append(b); } page.append(o);
     if (!moi?.suspendu) bouton(page, 'Publier', 'or publier', () => moi && panneauPublier());
-    page.append(el('div', 'fil'));
+    page.append(el('div', 'fil')); pastilles();
+  }
+  /* ---------- nouveautés ---------- */
+  function pastille(b, n) {
+    if (!b) return; let i = b.querySelector('.pastille');
+    if (!n) return i?.remove(); if (!i) { i = el('i', 'pastille'); b.append(i); } i.textContent = n > 99 ? '99+' : n;
+  }
+  function pastilles() {
+    const oui = serveur.connecte() && !aFinir, n = oui && nouveautes || 0, s = oui && moi?.signalements || 0, k = page.querySelector('.cloche');
+    pastille(onglet, n + s); pastille(k, n); pastille(page.querySelector('.rond-compte'), s);
+    if (k) { k.hidden = nouveautes === null; k.setAttribute('aria-label', n ? `Activité, ${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}` : 'Activité'); }
+  }
+  // Regarde de temps en temps, sans jamais gêner une prise ou l'écran éteint. Une panne reste silencieuse.
+  async function verifier() {
+    if (!serveur.connecte()) { nouveautes = null; return pastilles(); }
+    if (aFinir || document.hidden || !libre() || Date.now() - veille < 20000) return;
+    veille = Date.now();
+    try { const n = await serveur.appeler('nouveautes'); if (typeof n === 'number') nouveautes = n; if (moi?.admin) moi.signalements = (await serveur.appeler('moi'))?.signalements || 0; } catch {}
+    pastilles();
+  }
+  setInterval(verifier, 90000); document.addEventListener('visibilitychange', verifier); setTimeout(verifier, 1500);
+  async function panneauActivite() {
+    const l = await serveur.appeler('activite'), c = ouvrirPanneau('Activité'); nouveautes = 0; pastilles();
+    if (!l.length) texte(c, 'Rien pour l\'instant. Les likes et commentaires reçus s\'afficheront ici.');
+    for (const x of l) {
+      const b = el('button', 'recu' + (x.nouveau ? ' nouveau' : '')), n = el('span'), p = liste.find(y => y.id === x.publication) || { id: x.publication };
+      n.append(el('b', '', `${x.pseudo} ${x.genre === 'like' ? 'aime' : 'a commenté'}`), el('span', '', x.genre === 'like' ? x.texte : x.dit), el('small', '', quand(x.cree))); b.append(avatar(x), n); b.onclick = () => agir(b, () => panneauCommentaires(p)); c.append(b);
+    }
   }
   async function ouvrir() {
     if (retour) {
       const r = retour; retour = null; page.textContent = ''; page.append(el('p', 'vide', 'Connexion avec Google…'));
       try { const x = await serveur.finirGoogle(r); codeRecu = x.invitation || codeRecu; moi = null; if (x.lier) dire('Google est relié à ton compte.', 3500); } catch (e) { dire(e instanceof serveur.Souci ? e.message : 'Ça n\'a pas marché. Réessaie.', 5000); }
     }
-    if (!serveur.connecte()) aFinir = false;
+    if (!serveur.connecte()) { aFinir = false; nouveautes = null; pastilles(); } else { veille = 0; verifier(); }
     afficher(); if (!serveur.connecte()) { if (codeRecu) panneauInscription(); return; }
     if (moi?.id !== serveur.monId()) moi = null;
     const demande = serveur.appeler('moi').then(x => { const avant = aFinir; aFinir = !x; if (!x) { moi = null; afficher(); if (codeRecu) panneauInscription(true); return; } if (avant) afficher(); const change = JSON.stringify(x) !== JSON.stringify(moi); moi = x; if (change && page.isConnected && page.querySelector('.fil')) { const f = page.querySelector('.fil'); afficher(); page.querySelector('.fil').replaceWith(f); } }).catch(() => {});
     if (!moi) await demande; // première ouverture : on sait d'abord qui est là
     if (serveur.connecte() && !aFinir) await charger(); else if (!serveur.connecte()) afficher();
   }
-  return { ouvrir, arreter, revientDeGoogle: !!retour, panneauSon, connecte: serveur.connecte, sortir: serveur.sortir, inviterAvec: c => { codeRecu = c; }, changerCouleur: c => { if (serveur.connecte()) { serveur.appeler('changer_couleur', { p_couleur: c }).catch(() => {}); if (moi) moi.couleur = c; } } };
+  return { ouvrir, arreter, revientDeGoogle: !!retour, panneauSon, connecte: serveur.connecte, sortir: () => { serveur.sortir(); moi = null; nouveautes = null; pastilles(); }, verifier, inviterAvec: c => { codeRecu = c; }, changerCouleur: c => { if (serveur.connecte()) { serveur.appeler('changer_couleur', { p_couleur: c }).catch(() => {}); if (moi) moi.couleur = c; } } };
 }

@@ -57,6 +57,9 @@ create table if not exists prive.likes (
   primary key (publication, membre)
 );
 create index if not exists likes_membre on prive.likes (membre);
+-- Ajoutés ensuite : de quoi savoir ce qui est nouveau pour chacun. Ce qui existait déjà n'est pas signalé.
+alter table prive.likes add column if not exists cree timestamptz not null default now();
+alter table prive.membres add column if not exists vu timestamptz not null default now();
 
 create table if not exists prive.commentaires (
   id uuid primary key default gen_random_uuid(),
@@ -228,7 +231,7 @@ declare m uuid := prive.moi();
 begin
   if p_oui then
     if not exists (select 1 from prive.publications where id = p_id) then raise exception 'Cette publication n''existe plus.'; end if;
-    insert into prive.likes values (p_id, m) on conflict do nothing;
+    insert into prive.likes (publication, membre) values (p_id, m) on conflict do nothing;
   else delete from prive.likes where publication = p_id and membre = m; end if;
   return (select count(*) from prive.likes where publication = p_id);
 end $$;
@@ -342,6 +345,30 @@ end $$;
 create or replace function public.classer_signalement(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
 begin perform prive.admin(); update prive.signalements set traite = true where id = p_id; end $$;
 
+/* ---------- nouveautés : likes et commentaires reçus ---------- */
+create or replace function prive.recus(m uuid) returns table (genre text, publication uuid, auteur uuid, pseudo text, couleur int, texte text, dit text, cree timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select 'like', p.id, a.id, a.pseudo, a.couleur, p.texte, null, l.cree
+    from prive.publications p join prive.likes l on l.publication = p.id join prive.membres a on a.id = l.membre
+    where p.auteur = m and a.id <> m and not a.suspendu
+  union all
+  select 'commentaire', p.id, a.id, a.pseudo, a.couleur, p.texte, c.texte, c.cree
+    from prive.publications p join prive.commentaires c on c.publication = p.id join prive.membres a on a.id = c.auteur
+    where p.auteur = m and a.id <> m and not a.suspendu;
+$$;
+create or replace function public.nouveautes() returns int language sql stable security definer set search_path = '' as $$
+  select count(*)::int from prive.membres b cross join lateral prive.recus(b.id) r where b.id = auth.uid() and not b.suspendu and r.cree > b.vu;
+$$;
+-- Renvoie les 40 derniers, puis marque tout comme vu.
+create or replace function public.activite() returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare m uuid := prive.moi(); avant timestamptz; r jsonb;
+begin
+  select vu into avant from prive.membres where id = m for update;
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.cree desc), '[]'::jsonb) into r from (select e.*, e.cree > avant as nouveau from prive.recus(m) e order by e.cree desc limit 40) x;
+  update prive.membres set vu = clock_timestamp() where id = m;
+  return r;
+end $$;
+
 /* ---------- droits ---------- */
 revoke all on all tables in schema prive from public, anon, authenticated;
 revoke all on all functions in schema prive from public, anon, authenticated;
@@ -351,7 +378,7 @@ do $$
 declare f record;
 begin
   for f in select p.oid::regprocedure as nom, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (
-    'verifier_invitation', 'rejoindre', 'moi', 'changer_couleur', 'fil', 'publier', 'supprimer_publication', 'aimer', 'commentaires', 'commenter', 'supprimer_commentaire',
+    'nouveautes', 'activite', 'verifier_invitation', 'rejoindre', 'moi', 'changer_couleur', 'fil', 'publier', 'supprimer_publication', 'aimer', 'commentaires', 'commenter', 'supprimer_commentaire',
     'signaler', 'profil', 'mes_fichiers', 'supprimer_mon_compte', 'nouveau_mot_de_passe', 'inviter', 'liste_membres', 'suspendre', 'code_de_secours', 'liste_signalements', 'classer_signalement')
   loop
     execute format('revoke all on function %s from public, anon', f.nom);
