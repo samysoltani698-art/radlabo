@@ -1,0 +1,27 @@
+// Étape 22 : niveau « Studio », qui rattrape un micro moyen.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { chromium, fauxMicro, outil, serveur, url, vues } from './outils.mjs';
+const ok = t => console.log('✓', t), nav = await chromium.launch(), erreurs = [], c = await nav.newContext({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await c.addInitScript(fauxMicro); await c.addInitScript(() => { localStorage.setItem('radlabo-calage-vu', 1); }); const p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => erreurs.push(e.stack)); p.on('console', m => m.type() === 'error' && erreurs.push(m.text())); await p.goto(url); await p.waitForTimeout(300);
+const vue = n => p.waitForTimeout(280).then(() => p.screenshot({ path: join(vues, n + '.png') })), attendre = (ms = 450) => p.waitForTimeout(ms), projet = async () => { await attendre(); return p.evaluate(async () => (await import('./js/stockage.js')).lire('projets', localStorage.getItem('radlabo-ouvert'))); };
+const r = await p.evaluate(async () => {
+  const { embellir, profil } = await import('./js/studio.js'), { nettoyer } = await import('./js/nettoyage.js'), o = {};
+  for (const T of [44100, 48000]) {
+    let g = 9; const h = () => (g = g * 16807 % 2147483647) / 1073741823.5 - 1, bas = (x, f, k) => { let y = x; for (let q = 0; q < k; q++) { let l = 0; const a = 1 - Math.exp(-2 * Math.PI * f / T); y = y.map(s => (l += a * (s - l))); } return y; };
+    const n = T * 9, net = new Float32Array(n); let ph = 0, d = 0; // une voix : cordes vocales riches en harmoniques, syllabes, « s », pauses
+    for (let i = 0; i < n; i++) { const t = i / T, k = t % .3, chante = (t > .8 && t < 4) || (t > 4.8 && t < 8.4); ph += (150 + 30 * Math.sin(t * 2) + 3 * Math.sin(t * 34)) / T; ph -= Math.floor(ph); const b = h(), aigu = b - d; d = b; if (chante) net[i] = (2 * ph - 1) * .12 * Math.max(0, Math.sin(Math.PI * Math.min(1, k / .22))) + (k > .23 ? aigu * .02 * Math.sin(Math.PI * (k - .23) / .07) : 0); }
+    let haut = 0; for (const s of net) haut = Math.max(haut, Math.abs(s)); const cas = { propre: net, sourd: bas(net, 900, 2).map(s => s + .0002 * h()), sature: net.map(s => Math.max(-haut * .4, Math.min(haut * .4, s))) }, ecart = x => { const e = profil(x, T).slice(5, 18); return Math.sqrt(e.reduce((a, b) => a + b * b, 0) / e.length); };
+    for (const [nom, x] of Object.entries(cas)) { const avant = x.slice(), t = nettoyer(x, T, 'studio', 0, 9, embellir); let pic = 0; for (const s of t.son) pic = Math.max(pic, Math.abs(s)); o[nom + T] = { brut: ecart(x), studio: ecart(t.son), pic, fini: t.son.every(Number.isFinite), long: t.son.length === n, intact: x.every((s, i) => s === avant[i]), fait: t.fait, conseils: t.conseils.length }; }
+  }
+  const T = 48000; o.muet = nettoyer(new Float32Array(T), T, 'studio', 0, 1, embellir).son.every(y => y === 0); o.court = nettoyer(new Float32Array(3000).fill(.01), T, 'studio', 0, .06, embellir).son.length; return o;
+});
+console.log(' ', JSON.stringify(r)); for (const [n, x] of Object.entries(r)) if (typeof x === 'object') assert(x.pic <= .971 && x.pic > .3 && x.fini && x.long && x.intact, n); for (const T of [44100, 48000]) { assert(r['sourd' + T].studio < r['sourd' + T].brut * .6); assert(r['sature' + T].fait.includes('saturation adoucie') && !r['propre' + T].fait.includes('saturation adoucie')); } assert(r.muet && r.court === 3000); ok('micro sourd corrigé, saturation repérée, prise intacte');
+/* dans le studio */
+await p.evaluate(() => { faux.chant = .02; faux.gain = .0001; }); await p.click('#mes-boucles'); await p.tap('.boucles .batterie button >> nth=0'); await p.click('.boucles .bas .or'); await p.click('text=/^Boucle courte/'); await p.waitForSelector('text=Ton morceau est prêt', { timeout: 20000 });
+await p.tap('#rec'); await p.waitForFunction(() => document.body.classList.contains('prise') && !document.body.classList.contains('decompte')); await attendre(4500); await p.tap('#rec'); await p.waitForSelector('.piste.voix'); await attendre(900);
+await outil(p, 'nettoyer'); await p.click('#panneau .niveaux >> text=Studio'); await p.waitForSelector('text=/prochaines prises aussi/'); await vue('y-studio'); assert(await p.evaluate(() => document.getElementById('panneau').scrollWidth <= innerWidth)); await p.click('#panneau .onglets >> text=Avant'); await attendre(400); await p.click('#panneau .onglets >> text=Après'); await attendre(300); assert.equal(await p.getAttribute('#lecture', 'aria-label'), 'Pause'); await p.click('#fermer');
+let pr = await projet(); assert.equal(pr.pistes.find(x => x.genre === 'voix').propre, 'studio'); await p.reload(); await p.waitForSelector('.piste.voix'); await attendre(1800); await p.locator('.piste.voix > button').click(); assert.match(await p.textContent('#propre-piste'), /Qualité studio/); await p.click('#fermer'); ok('niveau Studio posé, comparé, retrouvé');
+await p.tap('#mixage'); await p.click('#panneau .grand'); await p.waitForSelector('text=Refaire le mixage', { timeout: 30000 }); await p.click('#fermer'); pr = await projet(); assert(pr.maitre); ok('mixage par-dessus');
+await outil(p, 'nettoyer'); await p.setViewportSize({ width: 320, height: 568 }); await vue('y-petit'); assert(await p.evaluate(() => document.getElementById('panneau').scrollWidth <= innerWidth));
+assert.deepEqual(erreurs, []); ok('aucune erreur dans la console'); await nav.close(); serveur.close();

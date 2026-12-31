@@ -1,12 +1,13 @@
 // « Nettoyer le son » : enlève souffle, ronflement, claquements et un peu d'écho de pièce. La prise d'origine reste intacte.
 import { preparerVoix } from './voix.js';
 export const FORCES = { doux: { plancher: .2, trop: 1, porte: .5, piece: 0, sifflante: .75 }, fort: { plancher: .06, trop: 1.4, porte: .12, piece: .035, sifflante: .55 } };
-const N = 2048, SAUT = 512, B = N / 2 + 1;
+export const N = 2048, SAUT = 512, B = N / 2 + 1;
 
-const COS = new Float32Array(N / 2), SIN = new Float32Array(N / 2), REV = new Uint16Array(N), FEN = new Float32Array(N);
+const COS = new Float32Array(N / 2), SIN = new Float32Array(N / 2), REV = new Uint16Array(N);
+export const FEN = new Float32Array(N);
 for (let i = 0; i < N / 2; i++) { COS[i] = Math.cos(2 * Math.PI * i / N); SIN[i] = Math.sin(2 * Math.PI * i / N); }
 for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < 11; b++) if (i >> b & 1) r |= 1 << (10 - b); REV[i] = r; FEN[i] = Math.sin(Math.PI * (i + .5) / N); }
-function fft(re, im, sens) {
+export function fft(re, im, sens) {
   for (let i = 0; i < N; i++) { const j = REV[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
   for (let l = 2; l <= N; l <<= 1) { const m = l >> 1, p = N / l; for (let i = 0; i < N; i += l) for (let k = 0; k < m; k++) { const c = COS[k * p], s = -sens * SIN[k * p], a = i + k, b = a + m, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
 }
@@ -25,7 +26,7 @@ const quantile = (t, r) => { const s = Float32Array.from(t).sort(); return s[Mat
 
 // Le bruit de fond, fréquence par fréquence, mesuré dans les moments les plus calmes.
 export function debruiter(brut, taux, force, de = 0, a = Infinity) {
-  const f = FORCES[force], x = Float32Array.from(brut), n = x.length, sortie = new Float32Array(n), clics = claquements(x, taux), T = Math.ceil(n / SAUT) + 3, hz = taux / N, k = v => Math.min(B - 1, Math.round(v / hz));
+  const f = FORCES[force] || force, x = Float32Array.from(brut), n = x.length, sortie = new Float32Array(n), clics = claquements(x, taux), T = Math.ceil(n / SAUT) + 3, hz = taux / N, k = v => Math.min(B - 1, Math.round(v / hz));
   const re = new Float32Array(N), im = new Float32Array(N), P = new Float32Array(T * B);
   const lire = t => { const o = (t - 3) * SAUT; for (let i = 0; i < N; i++) { const j = o + i; re[i] = j >= 0 && j < n ? x[j] * FEN[i] : 0; im[i] = 0; } fft(re, im, 1); };
   for (let t = 0; t < T; t++) { lire(t); for (let b = 0; b < B; b++) P[t * B + b] = re[b] * re[b] + im[b] * im[b]; }
@@ -59,7 +60,7 @@ export function debruiter(brut, taux, force, de = 0, a = Infinity) {
 }
 const calme = (x, taux) => { const h = Math.round(taux * .02), e = []; for (let i = 0; i + h <= x.length; i += h) { let s = 0; for (let j = 0; j < h; j++) s += x[i + j] ** 2; if (s) e.push(Math.sqrt(s / h)); } return quantile(e, .08) / (quantile(e, .85) || 1); };
 // Nettoie la prise brute, puis la prépare comme d'habitude. gain : de combien le bruit baisse par rapport à la voix, en dB.
-export function nettoyer(brut, taux, force, de, a) {
-  const u = x => x.subarray(Math.round(de * taux), Math.min(x.length, Math.round(a * taux))), { son, clics } = debruiter(brut, taux, force, de, a), propre = preparerVoix(son, taux, de, a).son, normal = preparerVoix(brut, taux, de, a).son;
-  return { son: propre, clics, gain: Math.max(0, 20 * Math.log10((calme(u(normal), taux) + 1e-7) / (calme(u(propre), taux) + 1e-7))) };
+export function nettoyer(brut, taux, force, de, a, autre) { // autre : un traitement qui remplace celui-ci (« Studio »)
+  const u = x => x.subarray(Math.round(de * taux), Math.min(x.length, Math.round(a * taux))), r = autre ? autre(brut, taux, de, a) : debruiter(brut, taux, force, de, a), clics = r.clics, propre = autre ? r.son : preparerVoix(r.son, taux, de, a).son, normal = preparerVoix(brut, taux, de, a).son;
+  return { son: propre, clics, fait: r.fait || [], conseils: r.conseils || [], gain: Math.max(0, 20 * Math.log10((calme(u(normal), taux) + 1e-7) / (calme(u(propre), taux) + 1e-7))) };
 }

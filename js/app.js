@@ -1213,7 +1213,7 @@ async function nettoyerPiste(p) {
     const son = sons.get(id); if (!son || son.propre?.force === p.propre) continue;
     const s = await stockage.lire('sons', id); if (!s) continue;
     const t = await moteur.decoder(s.octets), x = t.getChannelData(0).slice(), [de, long] = p.plages?.[id] || p.plage || [0, t.duration], r = await demander('nettoyer', { x, taux: t.sampleRate, force: p.propre, de, a: de + long }, [x.buffer]);
-    son.propre = { force: p.propre, gain: r.gain, tampon: enTampon(r.son, t.sampleRate) };
+    son.propre = { force: p.propre, gain: r.gain, fait: r.fait, conseils: r.conseils, tampon: enTampon(r.son, t.sampleRate) };
   }
 }
 async function accorderTout(pr) {
@@ -1458,25 +1458,27 @@ function lireLecons(LECONS, retour, n = 0) {
 }
 
 /* ---------- nettoyer le son ---------- */
-const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Naturel'], ['fort', 'Fort', 'Pièce bruyante']];
+const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Naturel'], ['studio', 'Studio', 'Rattrape le micro'], ['fort', 'Fort', 'Pièce bruyante']];
 function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
   if (occupe) return; const lot = () => (piste ? [piste] : projet.pistes.filter(p => p.genre === 'voix' && p.morceaux.length)), tous = lot();
   if (!tous.length) return dire('Enregistre ta voix d\'abord, puis reviens la nettoyer.');
   const corps = ouvrirPanneau('Nettoyer le son'); $('ecouter').hidden = false;
-  texte(corps, 'Enlève le souffle, les ronflements, les petits claquements et le bruit entre tes phrases. Ta prise d\'origine n\'est jamais modifiée.');
-  const g = document.createElement('div'); g.className = 'niveaux trois'; corps.append(g); const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
+  texte(corps, '<b>Doux</b> enlève le souffle et les petits bruits. <b>Studio</b> corrige aussi le son d\'un micro moyen : voix sourde, nasillarde ou irrégulière. Ta prise d\'origine reste intacte.');
+  const g = document.createElement('div'); g.className = 'niveaux'; corps.append(g); const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
   const ab = document.createElement('div'); ab.className = 'onglets'; ab.innerHTML = '<button>Avant</button><button>Après</button>'; corps.append(ab); let tour = 0;
   const niveau = () => (tous.every(p => (p.propre || '') === (tous[0].propre || '')) ? tous[0].propre || '' : null), montrer = () => { [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', niveau() === PROPRES[i][0])); ab.hidden = !tous.some(p => p.propre); [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', compare === (i === 0))); };
   [...ab.children].forEach((b, i) => { b.onclick = () => { compare = i === 0; comparerVoix(compare && 'brut'); montrer(); if (!moteur.joue()) lire(); }; });
   for (const [v, nom, detail] of PROPRES) {
     const b = document.createElement('button'); b.innerHTML = `<b>${nom}</b>${detail}`; g.append(b);
     b.onclick = async () => {
-      if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) p.propre = v; else delete p.propre; changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v ? 'Je nettoie ta voix…' : '';
+      if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) p.propre = v; else delete p.propre; changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v === 'studio' ? 'J\'écoute ton micro et je corrige…' : v ? 'Je nettoie ta voix…' : '';
       if (!await rafraichirAccord() || moi !== tour || pr !== projet) return; const gains = tous.flatMap(p => p.morceaux.map(m => sons.get(m.son)?.propre?.gain)).filter(Number.isFinite), db = Math.round(Math.max(0, ...gains));
+      const dits = q => [...new Set(tous.flatMap(p => p.morceaux.flatMap(m => sons.get(m.son)?.propre?.[q] || [])))], f = dits('fait').slice(0, 4), aide = dits('conseils')[0];
+      if (v === 'studio') { etat.textContent = (f.length ? f.join(', ').replace(/^./, l => l.toUpperCase()) : 'Voix nettoyée et régulière') + '. Tes prochaines prises aussi.'; if (aide) { const b = document.createElement('b'); b.textContent = ' Conseil : '; etat.append(b, aide); } montrer(); return; }
       etat.textContent = !v ? 'Tes prochaines prises ne seront plus nettoyées.' : db >= 3 ? `Bruit de fond baissé de ${db} dB. Tes prochaines prises seront nettoyées aussi.` : 'Ta prise était déjà propre. Tes prochaines prises seront nettoyées aussi.'; montrer();
     };
   }
-  texte(corps, '<b>Ta voix sonne sous l\'eau ?</b> Reviens sur Doux. La prod captée par le micro, elle, ne s\'enlève pas : garde un écouteur pendant la prise.');
+  texte(corps, '<b>Ta voix sonne sous l\'eau ?</b> Choisis Doux. La prod captée par le micro, elle, ne s\'enlève pas : garde un écouteur pendant la prise.');
   bouton(corps, 'Et maintenant : le mixage', '', () => panneauMixage()); montrer();
 }
 
@@ -1500,7 +1502,7 @@ function reglages(p, choix = onglet) {
     o.append(b);
   }
   const page = document.createElement('div');
-  if (voix && p.morceaux.length) bouton(corps, p.propre ? 'Son nettoyé ✓' : 'Nettoyer le son', p.propre ? '' : 'or', () => panneauPropre(p)).id = 'propre-piste';
+  if (voix && p.morceaux.length) bouton(corps, p.propre === 'studio' ? 'Qualité studio ✓' : p.propre ? 'Son nettoyé ✓' : 'Nettoyer le son', p.propre ? '' : 'or', () => panneauPropre(p)).id = 'propre-piste';
   if (p.compo) bouton(corps, 'Ouvrir dans l\'atelier', 'or', () => { $('panneau').close(); ouvrirAtelier(p); });
   corps.append(o, page);
   ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);

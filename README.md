@@ -13,6 +13,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/maitre.js` : la finition du morceau entier ; `js/mixage.js` : le mixage automatique
 - `js/instruments.js` : instruments, prises de notes, gammes et accords (seules les notes sont sauvegardées)
 - `js/boucles.js` : boucles toutes prêtes à empiler
+- `js/studio.js` : niveau « Studio » du nettoyage, qui rattrape un micro moyen
 - `js/nettoyage.js` : nettoyer la voix (souffle, claquements) ; `js/visite.js` : visite guidée
 - `js/echantillons.js` : « Mes sons » (découpe, note, hauteur) ; `js/mesSons.js` : leurs écrans
 - `js/compo.js` : prod composée (canaux, motifs, plan) et son calcul ; `js/atelier.js` : l'écran Atelier
@@ -31,7 +32,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs`, `etape13.mjs`, `etape14.mjs`, `etape15.mjs`, `etape16.mjs`, `etape17.mjs`, `etape18.mjs`, `etape19.mjs`, `etape20.mjs`, `etape21.mjs` et `serveur.mjs` (10, 11 et serveur demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs`, `etape13.mjs`, `etape14.mjs`, `etape15.mjs`, `etape16.mjs`, `etape17.mjs`, `etape18.mjs`, `etape19.mjs`, `etape20.mjs`, `etape21.mjs`, `etape22.mjs` et `serveur.mjs` (10, 11 et serveur demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
 2. Si un preset ou un effet a changé : `node outils/presets.mjs`, qui remet tous les presets au même volume
 3. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 
