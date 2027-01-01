@@ -20,7 +20,7 @@ async function brut(chemin, { methode = 'POST', corps, type = 'application/json'
       method: methode, body: corps instanceof Blob ? corps : corps && JSON.stringify(corps), signal: AbortSignal.timeout?.(corps instanceof Blob ? 90000 : 20000),
       headers: { apikey: SERVEUR.cle, 'content-type': type, ...(jeton && { authorization: 'Bearer ' + jeton }) },
     });
-  } catch { throw new Souci('Pas de connexion. Vérifie Internet et réessaie.'); }
+  } catch (e) { console.warn(e); throw Object.assign(new Souci(e?.name === 'TimeoutError' ? 'Ta connexion est trop lente pour l\'instant. Réessaie en Wi-Fi.' : 'Pas de connexion. Vérifie Internet et réessaie.'), { reseau: true }); }
   let d = null;
   try { d = await r.json(); } catch {}
   return { ok: r.ok, statut: r.status, d };
@@ -34,12 +34,14 @@ async function renouveler() {
   })();
   await renouvellement;
 }
+// Le stockage répond « 400 » avec le vrai motif à l'intérieur.
+const perime = r => r.statut === 400 && /jwt|"exp"|expired/i.test(r.d?.message || '');
 async function demander(chemin, options = {}, public_ = false) {
   if (public_) return finir(await brut(chemin, options));
   if (compte && compte.fin < Date.now() + 60000) await renouveler();
   if (!compte) throw new Souci('Connecte-toi pour continuer.');
   let r = await brut(chemin, { ...options, jeton: compte.acces });
-  if (r.statut === 401 && compte) { await renouveler(); if (!compte) throw new Souci('Connecte-toi pour continuer.'); r = await brut(chemin, { ...options, jeton: compte.acces }); }
+  if ((r.statut === 401 || perime(r)) && compte) { await renouveler(); if (!compte) throw new Souci('Connecte-toi pour continuer.'); r = await brut(chemin, { ...options, jeton: compte.acces }); }
   return finir(r);
 }
 function finir(r) {
@@ -48,7 +50,8 @@ function finir(r) {
   if (r.d?.code === 'PGRST202') throw new Souci('Le serveur de Radlabo attend sa mise à jour. Réessaie plus tard.');
   if (r.d?.code === 'P0001') throw new Souci(r.d.message);
   console.warn(r.statut, r.d);
-  throw new Souci(r.statut === 429 ? 'Trop d\'essais. Attends quelques minutes.' : r.statut >= 500 ? 'La communauté est en pause ou en panne. Réessaie plus tard.' : 'Ça n\'a pas marché. Réessaie.');
+  const code = String(r.d?.statusCode || r.statut), detail = [code, r.d?.code || r.d?.error].filter(Boolean).join(' '); // montré à l'écran : une capture suffit pour comprendre
+  throw Object.assign(new Souci(r.statut === 429 ? 'Trop d\'essais. Attends quelques minutes.' : r.statut >= 500 ? `La communauté est en pause ou en panne. Réessaie plus tard. (${detail})` : `Ça n'a pas marché. Réessaie. (${detail})`), { code });
 }
 const SANS_COMPTE = ['verifier_invitation', 'nouveau_mot_de_passe', 'duo_voir', 'duo_rejoindre', 'duo_suivre', 'duo_ecrire', 'duo_demander', 'duo_repondre', 'duo_dire', 'duo_quitter', 'duo_exclure'];
 export const appeler = (nom, x = {}) => demander('/rest/v1/rpc/' + nom, { corps: x }, SANS_COMPTE.includes(nom));
@@ -120,8 +123,15 @@ export async function supprimerCompte() {
 
 export async function envoyerSon(blob) {
   const nom = `${compte.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`;
-  await demander('/storage/v1/object/sons/' + nom, { corps: blob, type: 'audio/mpeg' });
-  return nom;
+  const corps = new Blob([await blob.arrayBuffer()], { type: 'audio/mpeg' });
+  for (let essai = 1; ; essai++) try { await demander('/storage/v1/object/sons/' + nom, { corps, type: 'audio/mpeg' }); return nom; }
+  catch (e) {
+    if (essai > 1 && e.code === '409') return nom; // le premier envoi était bien arrivé, seule la réponse s'était perdue
+    if (e.code === '403') throw new Souci('Le serveur refuse ce son. Tu as peut-être atteint la limite de 40 sons : supprimes-en un, puis réessaie.');
+    if (e.code === '413') throw new Souci('Ce son est trop lourd pour la communauté.');
+    if (essai >= 3 || !(e.reseau || e.code >= 500)) throw e;
+    await new Promise(ok => setTimeout(ok, essai * 1200)); // réseau mobile capricieux : on réessaie tout seul
+  }
 }
 export const effacerFichiers = noms => demander('/storage/v1/object/sons', { methode: 'DELETE', corps: { prefixes: noms } });
 /* ---------- sons des duos : déposés et lus sans compte, à une adresse impossible à deviner ---------- */

@@ -1,7 +1,9 @@
 // Fabrique le fichier MP3 ou WAV à part, pour que l'écran reste fluide.
 onmessage = ({ data: { debit, format, gauche, droite, taux, titre } }) => {
   try {
-    postMessage({ fichier: format === 'mp3' ? enMp3(gauche, droite, taux, titre, debit) : enWav(gauche, droite, taux) });
+    // Des octets et non un fichier : sur iPhone, un fichier né ici peut disparaître quand cet ouvrier s'arrête.
+    const octets = format === 'mp3' ? enMp3(gauche, droite, taux, titre, debit) : enWav(gauche, droite, taux);
+    postMessage({ octets, type: format === 'mp3' ? 'audio/mpeg' : 'audio/wav' }, octets.map(x => x.buffer || x));
   } catch (e) { postMessage({ erreur: String(e) }); }
 };
 
@@ -13,7 +15,7 @@ function enWav(g, d, taux) {
   v.setUint32(24, taux, true); v.setUint32(28, taux * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
   mot(36, 'data'); v.setUint32(40, n * 4, true);
   for (let i = 0; i < n; i++) { s[2 * i] = g[i]; s[2 * i + 1] = d[i]; }
-  return new Blob([o], { type: 'audio/wav' });
+  return [o];
 }
 
 function enMp3(g, d, taux, titre, debit) {
@@ -26,7 +28,7 @@ function enMp3(g, d, taux, titre, debit) {
   }
   const fin = lame.flush();
   if (fin.length) bouts.push(new Uint8Array(fin));
-  return new Blob(bouts, { type: 'audio/mpeg' });
+  return bouts;
 }
 // Le titre affiché par les lecteurs de musique (étiquette ID3).
 function etiquette(titre) {

@@ -394,3 +394,4 @@ body.pose #studio{padding-bottom:250px}body.pose .piste{scroll-margin-bottom:cal
 .cherche{width:100%;min-height:50px;margin-top:16px;padding:0 18px;border:0;border-radius:25px;background:var(--noir);color:var(--encre);font:inherit;font-size:16px;outline-offset:-2px}.cherche::placeholder{color:var(--gris)}.cherche+.puces{margin-top:10px}.styles>p{grid-column:1/-1}
 @media(max-width:360px){#edition.choix.colle{gap:2px;padding:0}#edition.choix.colle button{font-size:11px}}
 .annonces h4{margin:14px 0 0;font-size:14px;font-weight:600;color:var(--gris)}.annonces .puces{margin-top:8px}
+.coche.oubli{outline:2px solid #ff8f7a;outline-offset:6px;border-radius:10px}

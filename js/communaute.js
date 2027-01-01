@@ -43,11 +43,12 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
   function zone(corps, nom, max, exemple) {
     const l = el('label', 'champ', nom), t = el('textarea'); t.maxLength = max; t.placeholder = exemple; t.rows = 3; t.required = true; l.append(t); corps.append(l); return t;
   }
-  function coche(corps, mot) { const l = el('label', 'coche'), i = el('input'); i.type = 'checkbox'; i.required = true; l.append(i, el('span', '', mot)); corps.append(l); return i; }
+  function coche(corps, mot) { const l = el('label', 'coche'), i = el('input'); i.type = 'checkbox'; i.required = true; i.onchange = () => l.classList.remove('oubli'); l.append(i, el('span', '', mot)); corps.append(l); return i; }
   function formulaire(titre, valider, action) {
     const corps = ouvrirPanneau(titre), f = el('form'), champs = el('div'), b = el('button', 'pilule grand or', valider); corps.append(f); f.append(champs, b);
     const alerte = el('p', 'souci'); alerte.hidden = true; alerte.setAttribute('role', 'alert'); f.insertBefore(alerte, b);
-    f.onsubmit = e => { e.preventDefault(); alerte.hidden = true; agir(b, action, m => { alerte.textContent = m; alerte.hidden = false; }); };
+    f.noValidate = true; // certains téléphones bloquent sans rien expliquer : on explique nous-mêmes
+    f.onsubmit = e => { e.preventDefault(); alerte.hidden = true; const oubli = [...f.querySelectorAll('input,textarea')].find(x => !x.checkValidity()); if (oubli) { const m = oubli.type === 'checkbox' ? 'Coche la case pour continuer.' : oubli.value ? oubli.validationMessage : 'Il reste une case à remplir.'; alerte.textContent = m; alerte.hidden = false; oubli.closest('label')?.classList.add('oubli'); if (oubli.type !== 'checkbox') oubli.focus(); alerte.scrollIntoView({ block: 'nearest' }); return; } agir(b, action, m => { alerte.textContent = m; alerte.hidden = false; }); };
     return champs;
   }
   function confirmer(b, mot, action) { b.onclick = () => { if (!b.classList.contains('sur')) { b.classList.add('sur'); b.textContent = mot; return; } agir(b, action); }; }
@@ -248,11 +249,15 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     let debut = 0, etiquette = 'Morceau';
     const f = formulaire('Publier un extrait', 'Publier', async () => {
       const v = t.value.trim(); if (!v) throw new serveur.Souci('Donne un titre à ton son.');
+      const b = f.closest('form').querySelector('button.or'), mot = b.textContent, t0 = Date.now(); let etape = 'Je prépare ton extrait';
+      const montrer = () => { b.textContent = `${etape}… ${Math.round((Date.now() - t0) / 1000)} s`; }, horloge = setInterval(montrer, 1000); montrer();
+      try {
       const son = await preparer(debut); if (!son) return;
-      dire('Envoi…', 0); const fichier = await serveur.envoyerSon(son);
+      etape = 'J\'envoie'; montrer(); const fichier = await serveur.envoyerSon(son);
       try { await serveur.appeler('publier', { p_genre: 'son', p_texte: v, p_etiquette: etiquette, p_fichier: fichier, p_duree: son.duree, p_onde: son.onde }); }
       catch (e) { serveur.effacerFichiers([fichier]).catch(() => {}); throw e; }
       fermer(); genre = 'son'; dire('C\'est publié !', 5000, ['Voir', voir]);
+      } finally { clearInterval(horloge); b.textContent = mot; }
     });
     const t = zone(f, 'Titre ou message', 300, 'Dis quelques mots sur ce son'); t.value = nom; t.rows = 2;
     const g = el('div', 'styles'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Type de son');

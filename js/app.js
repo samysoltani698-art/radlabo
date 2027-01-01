@@ -8,6 +8,7 @@ import { MASTERS, PLAT } from './maitre.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
 import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
 import { VRAIS, vraiSon, voixEnvers, garder } from './vraisSons.js';
+import { Souci } from './serveur.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
@@ -1134,10 +1135,10 @@ function publierProjet() {
   if (!communaute.connecte()) { $('panneau').close(); return dire('Rejoins d\'abord la communauté.', 4000, ['Voir', voirCommunaute]); }
   communaute.panneauSon({ nom: projet.nom, duree: duree(), curseur, preparer: async debut => {
     if (occupe) return null;
-    occupe = true; garderEcran(true); dire('Je prépare l\'extrait…', 0); const arret = {}, stop = () => { arret.oui = true; arret.couper?.(); };
+    if (moteur.joue()) pause(); occupe = true; garderEcran(true); const arret = {}, stop = () => { arret.oui = true; arret.couper?.(); };
     $('panneau').addEventListener('close', stop, { once: true });
     try { const f = await exporter({ pistes: projet.pistes, sons, duree: duree(), nom: projet.nom || 'Radlabo', format: 'mp3', maitre: projet.maitre, arret, avance() {}, debut, max: 60, debit: 128 }); if (!f) dire('Publication annulée.', 2000); return f; }
-    catch (e) { if (e.message !== 'silence') throw e; dire('Ce passage est silencieux. Choisis un autre début.', 4500); return null; }
+    catch (e) { if (e.message !== 'silence') { console.warn(e); throw new Souci('Ton téléphone n\'a pas réussi à fabriquer l\'extrait. Ferme tes autres applis et réessaie.'); } dire('Ce passage est silencieux. Choisis un autre début.', 4500); return null; }
     finally { occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop); }
   } });
 }

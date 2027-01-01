@@ -9,13 +9,15 @@ export const nomFichier = (nom, format) => (nom.replace(/[\\/:*?"<>|\u0000-\u001
 
 // avance(0 à 1) suit la progression ; arret.oui interrompt. Renvoie un File, ou null si interrompu.
 export async function exporter({ pistes, sons, duree, nom, format, avance, arret, maitre = null, debut = 0, max: long = Infinity, debit = 256 }) {
-  const mix = await mixer(pistes, sons, duree, { maitre });
+  // Un extrait : on ne calcule que lui, avec 3 secondes d'élan pour les échos et la finition. Le morceau entier saturerait un téléphone.
+  const extrait = Number.isFinite(long) && duree > long + 1, elan = extrait ? Math.min(3, debut) : 0, fin = extrait ? Math.min(duree, debut + long) : duree;
+  const mix = await mixer(pistes, sons, extrait ? fin - debut + elan : duree, { maitre, ...(extrait ? { depuis: debut - elan, queue: fin >= duree - .05 } : {}) });
   if (arret.oui) return null;
   avance(format === 'mp3' ? .25 : .7);
-  const de = Math.round(debut * mix.sampleRate), n = Math.min(mix.length - de, Math.round(long * mix.sampleRate)), bloc = 1 << 19;
+  const de = Math.round((extrait ? elan : debut) * mix.sampleRate), n = Math.min(mix.length - de, Math.round(long * mix.sampleRate)), bloc = 1 << 19;
   const canaux = [0, 1].map(c => mix.getChannelData(c).subarray(de, de + n));
-  if (de) for (const d of canaux) for (let i = 0; i < 882 && i < n; i++) d[i] *= i / 882; // extrait : entrée et sortie en douceur
-  if (de + n < mix.length) for (const d of canaux) for (let i = 0, f = Math.min(n, 44100); i < f; i++) d[n - 1 - i] *= i / f;
+  if (debut) for (const d of canaux) for (let i = 0; i < 882 && i < n; i++) d[i] *= i / 882; // extrait : entrée et sortie en douceur
+  if (de + n < mix.length || (extrait && fin < duree - .05)) for (const d of canaux) for (let i = 0, f = Math.min(n, 44100); i < f; i++) d[n - 1 - i] *= i / f;
   let max = 0;
   for (const d of canaux) for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) { const v = Math.abs(d[j]); if (v > max) max = v; } await souffler(); }
   if (max < .0005) throw new Error('silence');
@@ -38,7 +40,7 @@ export async function encoder({ canaux, taux, gain = 1, nom, format, avance, arr
     const blob = await new Promise((ok, non) => {
       arret.couper = () => ok(null);
       ouvrier.onerror = e => non(new Error(e.message || 'fichier'));
-      ouvrier.onmessage = ({ data }) => { if (data.erreur) non(new Error(data.erreur)); else if (data.fichier) ok(data.fichier); else avance(.25 + data.avance * .75); };
+      ouvrier.onmessage = ({ data }) => { if (data.erreur) non(new Error(data.erreur)); else if (data.octets) ok(new Blob(data.octets, { type: data.type })); else avance(.25 + data.avance * .75); };
       ouvrier.postMessage({ debit, format, gauche, droite, taux, titre: nom }, [gauche.buffer, droite.buffer]);
     });
     return blob && Object.assign(new File([blob], nomFichier(nom, format), { type: blob.type }), { onde, duree: n / taux });
