@@ -76,7 +76,7 @@ export const canalJeu = (id, instrument, volume = .6) => ({ id, nom: instrument,
 export const motifVide = (id, nom, mesures = 1) => ({ id, nom, mesures, pas: {}, notes: {} });
 const RECETTES = { // instrument de mélodie, basse, suite d'accords, façon de jouer
   'Trap': ['Cloche', '808 nette', [0, 0, 5, 4], 'arpege'], 'Drill': ['Piano', '808 saturée', [0, 0, 3, 4], 'arpege'], 'Boom bap': ['Piano électrique', 'Basse ronde', [0, 3, 5, 4], 'accords'],
-  'Lo-fi': ['Piano feutré', 'Basse ronde', [3, 4, 2, 0], 'accords'], 'R&B': ['Piano électrique', '808 nette', [5, 4, 0, 0], 'accords'], 'Pop': ['Pluck', 'Basse synthé', [0, 5, 2, 6], 'arpege'],
+  'Lo-fi': ['Piano feutré', 'Basse ronde', [3, 4, 2, 0], 'accords'], 'R&B': ['Piano électrique', '808 nette', [5, 4, 0, 0], 'accords'], 'Pop': ['Pluck', 'Basse synthé', [0, 5, 2, 6], 'arpege'], 'K-pop': ['Lead', 'Basse synthé', [5, 6, 0, 2], 'arpege'],
 };
 export function compoVide(id) {
   const c = { vitesse: 1, swing: 0, canaux: ['kick', 'claire', 'charley', 'ouvert'].map(q => canalCoup(id(), 'trap', q)), motifs: [motifVide(id(), 'Motif 1')], plan: {} };

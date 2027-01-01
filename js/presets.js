@@ -2,9 +2,10 @@
 // Les « façon … » sont des réglages originaux, inspirés de guides publics. Aucun lien avec les artistes.
 import { NIVEAUX } from './presets-niveaux.js';
 import { PRESETS_GUITARE, PRESETS_BASSE } from './amplis.js';
+import { RAYONS_ARTISTES, PLUS_RAP_US, PLUS_RAP_FR, PLUS_CHANT } from './artistes.js';
 const V = { coupeBas: 110, compression: 50, siffle: 30 }; // la base d'une voix propre
 const v = s => ({ ...V, ...s });
-export const RAYONS = {
+const TOUS = {
   'Amplis guitare': { ampli: 'guitare', presets: PRESETS_GUITARE }, 'Amplis basse': { ampli: 'basse', presets: PRESETS_BASSE },
   'Rap US': { voix: true, presets: {
     'Travis Scott': v({ accord: 'fort', reverb: 42, lieu: 'salle', echo: 24, temps: .75, pingpong: 1, saturation: 18, double: 45, octaveBas: 16, chaleur: -2, presence: 2, aigus: 3 }),
@@ -115,4 +116,10 @@ export const RAYONS = {
     'Tremblement': { tremolo: 75, mouvement: 40 }, 'Wah lent': { balai: 80, mouvement: 14 }, 'Wah rapide': { balai: 75, mouvement: 95 }, 'Haché': { hache: 100, tempsH: .25 }, 'Haché rapide': { hache: 100, tempsH: .125 }, 'Haché lent': { hache: 85, tempsH: .5, reverb: 24 }, 'Psychédélique': { phaser: 80, flanger: 45, echo: 34, temps: .75, pingpong: 1, balance: 50 }, 'Grande largeur': { double: 100 },
   } },
 };
+Object.assign(TOUS['Rap US'].presets, PLUS_RAP_US); Object.assign(TOUS['Rap FR'].presets, PLUS_RAP_FR); Object.assign(TOUS.Chant.presets, PLUS_CHANT);
+for (const n of ['Rap US', 'Rap FR', 'Chant']) TOUS[n].artistes = true;
+// L'ordre des rayons à l'écran : les artistes d'abord, puis les effets.
+export const RAYONS = {};
+for (const n of ['Amplis guitare', 'Amplis basse', 'Rap FR', 'FR underground', 'Rap US', 'K-pop groupes', 'K-pop solo et K-R&B', 'K-pop techniques', 'Afrique', 'Asie', 'Royaume-Uni', 'Latino et caraïbes', 'Chant', 'Rap propre']) RAYONS[n] = TOUS[n] || RAYONS_ARTISTES[n];
+Object.assign(RAYONS, { ...TOUS, ...RAYONS });
 for (const [rayon, r] of Object.entries(RAYONS)) for (const [nom, s] of Object.entries(r.presets)) { const n = (s.niveau || 0) + (NIVEAUX[rayon + '/' + nom] || 0); if (n) s.niveau = n; }

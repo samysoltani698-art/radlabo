@@ -1,6 +1,6 @@
 // Moteur audio : décodage, lecture synchronisée des pistes, mesure du niveau.
 import { adoucir } from './voix.js';
-import { souder } from './montage.js';
+import { preparer } from './montage.js';
 import { creerTable, queue, avanceDe } from './effets.js';
 import { creerMaitre, RETARD } from './maitre.js';
 
@@ -117,29 +117,55 @@ export function comparer(oui) { avant = oui; }
 // « brut » : réentendre la voix avant le nettoyage.
 const tamponDe = (p, son) => (avant !== 'brut' && ((p.accord && !avant && son.corrige?.tampon) || (p.propre && son.propre?.tampon))) || son.tampon;
 
+const FERME = 220, OUVERT = 19000, ECHO_QUEUE = 4;
+// Un bout de fondu à puissance constante : de la fraction a à la fraction b.
+const courbeFondu = (a, b, sort) => Float32Array.from({ length: 48 }, (_, i) => { const x = a + (b - a) * i / 47; return Math.sin(Math.PI / 2 * (sort ? 1 - x : x)); });
+function fondre(param, t, d, a, sort) { if (d > .0015) param.setValueCurveAtTime(courbeFondu(a, 1, sort), t, d); }
+
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
 function lancer(p, g, sons, depuis, quand, c = ac) {
   quand -= avanceDe(p);
-  for (const m of souder(p.morceaux)) {
+  const doux = p.genre === 'voix' ? [.006, .012] : [.003, .003]; // même sans transition : jamais de « clic » aux coupes
+  for (const m of preparer(p.morceaux, id => { const s = sons.get(id); return !s ? 0 : s.boucle ? Infinity : s.tampon.duration; })) {
     const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
     if (!son || fin <= depuis) continue;
     const saut = Math.max(0, depuis - debut), s = c.createBufferSource();
     s.buffer = tamponDe(p, son);
-    // Fondu de 3 ms aux coupes, pour éviter les « clics ».
-    const f = c.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut;
-    if (m.decalage > .001 && !saut) { f.gain.setValueAtTime(0, t0); f.gain.linearRampToValueAtTime(1, t0 + .003); }
-    if ((son.boucle || m.decalage + m.duree < son.tampon.duration - .001) && t1 - t0 > .008) { f.gain.setValueAtTime(1, t1 - .003); f.gain.linearRampToValueAtTime(0, t1); }
-    s.connect(f).connect(g);
-    if (son.boucle) { s.loop = true; s.start(t0, (m.decalage + saut) % son.boucle); s.stop(t1); } // batterie : une boucle qui tourne
-    else s.start(t0, m.decalage + saut, m.duree - saut);
-    if (c === ac) { s.piste = p.id; sources.push(s); }
+    const f = c.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut, D = m.duree;
+    const coupeA = m.decalage > .001, coupeB = son.boucle || m.decalage + D < son.tampon.duration - .001;
+    // Durée des fondus de volume : tout le long pour un simple fondu, juste au bord pour les autres styles.
+    let e = !m.entree ? (coupeA ? doux[0] : 0) : m.styleE === 'filtre' ? m.entree * .2 : m.entree, q = !m.sortie ? (coupeB ? doux[1] : 0) : m.styleS === 'echo' ? .02 : m.styleS === 'filtre' ? m.sortie * .3 : m.styleS === 'bande' ? m.sortie * .15 : m.sortie;
+    if (e + q > D - .002) { const k = Math.max(0, D - .002) / (e + q); e *= k; q *= k; }
+    if (saut < e) fondre(f.gain, t0, e - saut - .0005, saut / e);
+    const dQ = D - q; if (q) fondre(f.gain, Math.max(t0, t1 - q), Math.min(q, D - saut) - .0005, Math.max(0, saut - dQ) / q, true);
+    let sort = f; const aides = [];
+    const filtre = (de, a, t, d, x) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.Q.value = .8; const v = y => de * (a / de) ** y; b.frequency.setValueAtTime(v(x), 0); b.frequency.setValueAtTime(v(x), t); if (d > .002) b.frequency.exponentialRampToValueAtTime(a, t + d); sort.connect(b); sort = b; };
+    if (m.styleE === 'filtre' && m.entree > saut) filtre(FERME, OUVERT, t0, m.entree - saut, saut / m.entree);
+    if (m.styleS === 'filtre' && m.sortie) filtre(OUVERT, FERME, Math.max(t0, t1 - m.sortie), Math.min(m.sortie, D - saut), Math.max(0, saut - D + m.sortie) / m.sortie);
+    if (m.styleS === 'echo' && m.sortie) { // la fin est renvoyée plusieurs fois, de plus en plus loin
+      const prise = c.createGain(), ligne = c.createDelay(2), retour = c.createGain(), loin = c.createBiquadFilter(), eau = c.createGain();
+      prise.gain.setValueAtTime(0, 0); prise.gain.setValueAtTime(0, Math.max(t0, t1 - m.sortie)); prise.gain.linearRampToValueAtTime(1, Math.max(t0, t1 - m.sortie) + .02);
+      ligne.delayTime.value = Math.min(1.5, Math.max(.08, m.repet || .35)); retour.gain.value = .5; loin.type = 'lowpass'; loin.frequency.value = 3800; eau.gain.value = .65;
+      eau.gain.setValueAtTime(.65, t1 + ECHO_QUEUE - 1); eau.gain.linearRampToValueAtTime(0, t1 + ECHO_QUEUE);
+      sort.connect(prise).connect(ligne).connect(loin); loin.connect(retour).connect(ligne); loin.connect(eau).connect(g); aides.push(eau);
+    }
+    s.connect(f); sort.connect(g);
+    let pos = saut;
+    if (m.styleS === 'bande' && m.sortie) { // la vitesse tombe à zéro, comme une platine qu'on arrête
+      const B = m.sortie, x = Math.max(0, saut - D + B); pos = saut - x * x / (2 * B);
+      const t = Math.max(t0, t1 - B); s.playbackRate.setValueAtTime(1 - x / B, t); s.playbackRate.linearRampToValueAtTime(.001, t1);
+    }
+    if (son.boucle) { s.loop = true; s.start(t0, (m.decalage + pos) % son.boucle); s.stop(t1); } // batterie : une boucle qui tourne
+    else { s.start(t0, m.decalage + pos, D - saut); s.stop(t1); }
+    if (c === ac) { s.piste = p.id; sources.push(s); for (const a of aides) sources.push({ piste: p.id, stop: t => { a.gain.cancelScheduledValues(0); a.gain.setTargetAtTime(0, t || ac.currentTime, .01); }, disconnect: () => a.disconnect() }); }
   }
 }
+const resteEcho = pistes => (pistes.some(p => !p.muet && p.morceaux.some(m => m.styleS === 'echo' && m.sortie)) ? ECHO_QUEUE : 0);
 // Mixe tout le morceau d'un coup, pour l'export : mêmes effets et mêmes réglages qu'à l'écoute, sans le métronome.
 // depuis, duree : le passage voulu. pur : sans le limiteur, pour mesurer.
 export async function mixer(pistes, sons, duree, { depuis = 0, maitre: m = null, queue: fin = true, pur = false } = {}) {
   const taux = 44100, audibles = pistes.filter(p => !p.muet), avance = Math.ceil(Math.max(0, ...audibles.map(avanceDe)) * taux), tete = avance + (m ? Math.round(RETARD * taux) : 0);
-  const c = new OfflineAudioContext(2, Math.ceil((duree + (fin ? queue(pistes) : 0)) * taux) + tete, taux), l = limiteur(c), bout = pur ? c.destination : l.entree, table = creerTable(c, m ? creerMaitre(c, bout, m) : bout, gainDe);
+  const c = new OfflineAudioContext(2, Math.ceil((duree + (fin ? Math.max(queue(pistes), resteEcho(pistes)) : 0)) * taux) + tete, taux), l = limiteur(c), bout = pur ? c.destination : l.entree, table = creerTable(c, m ? creerMaitre(c, bout, m) : bout, gainDe);
   l.sortie.connect(c.destination);
   for (const p of audibles) lancer(p, table.ajouter(p), sons, depuis, avance / taux, c);
   const b = await c.startRendering();

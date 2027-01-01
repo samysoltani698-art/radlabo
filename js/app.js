@@ -887,7 +887,7 @@ function etatEdition() {
   const c = timeline.trouver(projet.pistes);
   if (!c) timeline.choisir(null);
   $('annuler').disabled = !passe.length; $('retablir').disabled = !futur.length;
-  $('couper').hidden = $('copier').hidden = $('effacer').hidden = !c; $('coller').hidden = !copie; $('aide').hidden = !!c;
+  $('couper').hidden = $('copier').hidden = $('fondre').hidden = $('effacer').hidden = !c; $('coller').hidden = !copie; $('aide').hidden = !!c;
   $('aide').textContent = copie ? 'Touche où coller' : 'Touche un morceau'; $('edition').classList.toggle('choix', !!c); $('edition').classList.toggle('colle', !!copie);
   $('moins').disabled = timeline.zoome() === 1;
 }
@@ -1008,6 +1008,58 @@ $('placer-tot').onclick = () => pousser(-1); $('placer-tard').onclick = () => po
 $('placer-lire').onclick = () => (moteur.joue() ? pause() : ecouterPose());
 $('placer-ok').onclick = () => { finPose(); dire('Collé.', 2500, ['Annuler', annuler]); };
 $('placer-non').onclick = () => { finPose(); annuler(); };
+/* ---------- transitions ---------- */
+const DEBUTS = [['Aucun'], ['Fondu', undefined, 1], ['Filtre', 'filtre', 2]], FINS = [['Aucun'], ['Fondu', undefined, 1.5], ['Filtre', 'filtre', 2], ['Écho', 'echo', .6], ['Arrêt de bande', 'bande', .8]];
+const MELANGES = [['Non', 0], ['Court', .06], ['Moyen', .25], ['Long', .8]];
+// Un bruitage autour du début du morceau : 1 = il finit pile dessus, rien = il part avec lui.
+const PASSAGES = [['Montée', 'Montées', 'Montée blanche', 1], ['Roulement', 'Montées', 'Roulement de caisse', 1], ['Aspiration', 'Montées', 'Aspiration', 1], ['Souffle', 'Passages', 'Souffle rapide', .6], ['Impact', 'Impacts', 'Impact cinéma'], ['Boum', 'Impacts', 'Boum'], ['Descente', 'Passages', 'Descente']];
+function panneauFondu(id) {
+  const c = timeline.trouver(projet.pistes, id); if (!c || occupe || prise) return;
+  if (duo && !duo.permis(c.p.id)) return duo.demander([c.p.id]);
+  if (moteur.joue()) pause(); moteur.reveiller().catch(() => {});
+  const corps = ouvrirPanneau('Transitions'), ici = () => timeline.trouver(projet.pistes, id), sec = v => (v / 20).toFixed(2).replace(/0$/, '').replace('.', ',') + ' s', titre = t => { const h = document.createElement('h3'); h.textContent = t; corps.append(h); };
+  corps.classList.add('transitions'); $('panneau').addEventListener('close', () => corps.classList.remove('transitions'), { once: true }); $('ecouter').hidden = false;
+  const entendre = t => { const o = ici(); if (!o) return; valider(); if (!ici()) return; redessiner(); moteur.arreter(); moteur.allerA(Math.max(0, t(o.m) - (o.p.ajust || 0) - 1.2)); lire(); };
+  const debut = m => m.debut, fin = m => m.debut + m.duree - (m.sortie || 0);
+  const bord = (nom, liste, duree, style, ou) => {
+    titre(nom); const zone = document.createElement('div');
+    const regler = () => { zone.textContent = ''; const { m } = ici(); if (!m[duree]) return;
+      curseur(zone, m[style] === 'echo' ? 'Ce qui se répète' : 'Durée', 'tr-' + duree, 1, Math.max(2, Math.round(Math.min(8, m.duree) * 20)), Math.round(m[duree] * 20), sec, v => { ici().m[duree] = v / 20; redessiner(); }, () => entendre(ou)); };
+    const m0 = ici().m, actif = !m0[duree] ? 'Aucun' : liste.find(x => x[0] !== 'Aucun' && x[1] === m0[style])?.[0];
+    puces(corps, liste.map(x => x[0]), actif, n => { const [, s, d] = liste.find(x => x[0] === n), { m } = ici();
+      if (!d) { delete m[duree]; delete m[style]; if (style === 'styleS') delete m.repet; }
+      else { m[duree] = Math.min(d, m.duree * .6); if (s) m[style] = s; else delete m[style]; if (s === 'echo') { const g = grille(); m.repet = g ? 30 / g.bpm * (g.bpm > 130 ? 2 : 1) : .35; } }
+      regler(); entendre(ou); });
+    corps.append(zone); regler();
+  };
+  const melange = (nom, m, avec) => { if (!montage.brute(...avec)) return; const idM = m.id; titre(nom); puces(corps, MELANGES.map(x => x[0]), MELANGES.reduce((a, x) => (x[1] <= (m.lie || 0) + .001 ? x : a))[0], n => { const o = timeline.trouver(projet.pistes, idM); if (!o) return; const v = MELANGES.find(x => x[0] === n)[1]; if (v) o.m.lie = v; else delete o.m.lie; entendre(() => o.m.debut); }); };
+  const g = montage.voisin(c.p, c.m, -1), d = montage.voisin(c.p, c.m, 1);
+  bouton(corps, 'Adoucir toutes les coupes', 'or', () => { const n = adoucirTout(); valider(); afficher(); $('panneau').close(); dire(n ? `${n} ${n > 1 ? 'bords adoucis' : 'bord adouci'}.` : 'Tout est déjà doux.', 3000, n ? ['Annuler', annuler] : undefined); });
+  if (g) melange('Mélanger avec le morceau d\'avant', c.m, [g, c.m]);
+  if (d) melange('Mélanger avec le morceau d\'après', d, [c.m, d]);
+  bord('Début du morceau', DEBUTS, 'entree', 'styleE', debut);
+  bord('Fin du morceau', FINS, 'sortie', 'styleS', fin);
+  if (!c.p.bruit) {
+    titre('Annoncer ce morceau'); texte(corps, 'Un son qui amène le début, calé pile dessus.');
+    const r = document.createElement('div'); r.className = 'puces'; corps.append(r);
+    for (const [nom, rayon, bruit, vers] of PASSAGES) { const b = document.createElement('button'); b.textContent = nom; b.onclick = async () => { const o = ici(); if (!o || occupe) return; const t = o.m.debut - (o.p.ajust || 0); pause(); if (await poserBruit(rayon, bruit, t, vers)) { moteur.allerA(Math.max(0, t - 3)); lire(); dire(`${nom} ajouté sur sa piste.`, 3000, ['Annuler', () => { pause(); annuler(); }]); } }; r.append(b); }
+  }
+}
+// Enlève le côté brut des coupes, sur les voix et les prods, sans toucher aux réglages déjà faits.
+function adoucirTout() {
+  let n = 0;
+  for (const p of projet.pistes) {
+    if (p.bruit || !['voix', 'prod'].includes(p.genre) || !(duo?.permis(p.id) ?? true)) continue;
+    const voix = p.genre === 'voix';
+    for (const m of p.morceaux) {
+      const a = montage.voisin(p, m, -1), b = montage.voisin(p, m, 1), total = sons.get(m.son)?.tampon.duration || Infinity;
+      if (a) { if (montage.brute(a, m) && !m.lie && !m.entree && !a.sortie) { m.lie = voix ? .05 : .03; n++; } }
+      else if (!m.entree && m.decalage > .001) { m.entree = Math.min(voix ? .04 : .02, m.duree / 4); n++; }
+      if (!b && !m.sortie && m.decalage + m.duree < total - .001) { m.sortie = Math.min(voix ? .12 : .06, m.duree / 4); n++; }
+    }
+  }
+  return n;
+}
 function effacerMorceau() {
   const c = timeline.trouver(projet.pistes);
   if (!c || occupe) return;
@@ -1045,7 +1097,7 @@ timeline.brancherTimeline({
 });
 $('annuler').onclick = annuler; $('retablir').onclick = retablir;
 $('couper').onclick = couper; $('effacer').onclick = effacerMorceau;
-$('copier').onclick = () => { const c = timeline.trouver(projet.pistes); if (c) copier(c.p, [c.m]); }; $('coller').onclick = coller;
+$('copier').onclick = () => { const c = timeline.trouver(projet.pistes); if (c) copier(c.p, [c.m]); }; $('coller').onclick = coller; $('fondre').onclick = () => { const c = timeline.trouver(projet.pistes); if (c) panneauFondu(c.m.id); };
 $('plus').onclick = () => timeline.zoomer(2); $('moins').onclick = () => timeline.zoomer(.5);
 
 /* ---------- export ---------- */
@@ -1705,13 +1757,18 @@ function reglageEffets(p, corps) {
   const rayons = rayonsDe(p), trouver = e => rayons.flatMap(([r, l]) => Object.entries(l).map(([n, s]) => [r, n, s])).filter(([, , s]) => pareils(regles(s, projet.tempo), e));
   const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (cordeDe(p) && !dernierRayon.startsWith('Amplis') ? `Amplis ${cordeDe(p)}` : ''); rayon ||= (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
   const curseurs = {}, suivis = [];
-  puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; remplir(); });
+  const cherche = document.createElement('input'); cherche.type = 'search'; cherche.className = 'cherche'; cherche.placeholder = chante(p) ? 'Chercher un artiste, un effet…' : 'Chercher un effet…'; cherche.setAttribute('aria-label', cherche.placeholder); cherche.enterKeyHint = 'search'; cherche.autocomplete = 'off'; corps.append(cherche);
+  const simple = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\$/g, 's').replace(/[^a-z0-9]/g, '');
+  const rangee = puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; cherche.value = ''; remplir(); });
+  cherche.oninput = () => remplir(); cherche.onkeydown = e => { if (e.key === 'Enter') cherche.blur(); };
+  // Ce qui est affiché : un rayon, ou les résultats de la recherche dans tous les rayons. [nom, réglages, rayon]
+  const affiches = () => { const q = simple(cherche.value); return q ? rayons.flatMap(([r, l]) => Object.entries(l).filter(([n]) => simple(n).includes(q) || (q.length > 3 && simple(r).includes(q))).map(([n, s]) => [n, s, r])) : Object.entries(rayons.find(r => r[0] === rayon)[1]).map(([n, s]) => [n, s, rayon]); };
   const grille = document.createElement('div'); grille.className = 'styles'; corps.append(grille);
   const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
   const garder = bouton(corps, 'Garder ce réglage', '', () => nommerPreset(p)), retirer = bouton(corps, 'Supprimer ce preset', 'danger', () => {
     const e = effetsDe(p); if (retirer.dataset.sur) { ecrireMiens(lireMiens().filter(x => !pareils(regles(x.effets), e))); dernierRayon = SIMPLE; reglages(p, 'effets'); } else { retirer.dataset.sur = 1; retirer.textContent = 'Confirmer la suppression'; } });
   const montrer = () => {
-    const e = effetsDe(p), l = Object.entries(rayons.find(r => r[0] === rayon)[1]), qui = trouver(e);
+    const e = effetsDe(p), l = affiches(), qui = trouver(e);
     [...grille.children].forEach((b, i) => b.setAttribute('aria-pressed', pareils(regles(l[i][1], projet.tempo), e)));
     for (const [cle, c] of Object.entries(curseurs)) c.placer(e[cle]);
     suivis.forEach(f => f(e));
@@ -1725,7 +1782,7 @@ function reglageEffets(p, corps) {
     const pr = projet; await assurerCle(); if (pr !== projet) return;
     if (await rafraichirAccord() && moi === tour) etat.textContent = `Autotune ${NOMS_NIVEAUX.find(x => x[0] === s.accord)[1].toLowerCase()} activé, en ${nomCle(projet.cle)}.`;
   };
-  const remplir = () => { grille.textContent = ''; for (const [nom, s] of Object.entries(rayons.find(r => r[0] === rayon)[1])) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => mettre(s); grille.append(b); } montrer(); };
+  const remplir = () => { grille.textContent = ''; rangee.hidden = !!simple(cherche.value); const liste = affiches(); if (!liste.length) { const v = document.createElement('p'); v.textContent = 'Rien à ce nom. Essaie un autre artiste ou un style proche.'; grille.append(v); return; } for (const [nom, s] of liste) { const b = document.createElement('button'); b.textContent = nom; b.onclick = () => mettre(s); grille.append(b); } montrer(); };
   for (const [titre, liste] of REGLAGES) {
     const g = document.createElement('details'); g.className = 'groupe'; g.open = groupesOuverts.has(titre); g.innerHTML = `<summary>${titre}<i></i></summary>`; g.ontoggle = () => groupesOuverts[g.open ? 'add' : 'delete'](titre); corps.append(g);
     const change = (cle, v) => { p.effets = { ...effetsDe(p), [cle]: v }; moteur.regler(p); };
@@ -1738,7 +1795,7 @@ function reglageEffets(p, corps) {
     }
     suivis.push(e => { g.querySelector('summary i').textContent = liste.some(([c]) => !['lieu', 'vitesse', 'retour', 'pingpong', 'mouvement', 'coupes', 'note', 'gain'].includes(c) && e[c]) ? 'actif' : ''; });
   }
-  if (chante(p)) { const n = texte(corps, 'Les presets portant un nom d\'artiste sont mes réglages, inspirés de leur style. Radlabo n\'a aucun lien avec eux.'); n.className = 'aide'; suivis.push(() => { n.hidden = !['Rap US', 'Rap FR', 'Chant'].includes(rayon); }); }
+  if (chante(p)) { const n = texte(corps, 'Les presets portant un nom d\'artiste sont mes réglages, inspirés de leur style. Radlabo n\'a aucun lien avec eux.'); n.className = 'aide'; suivis.push(() => { n.hidden = !affiches().some(x => RAYONS[x[2]]?.artistes); }); }
   remplir();
 }
 function nommerPreset(p) {
@@ -1992,9 +2049,10 @@ function panneauBruits() {
   };
   remplir();
 }
-async function poserBruit(rayon, nom) {
+// t : l'instant visé ; part : où il tombe dans le bruitage (0 = au début, 1 = à la fin).
+async function poserBruit(rayon, nom, t = moteur.ou(), part = 0) {
   if (occupe) return;
-  const debut = moteur.ou(), d = fabriquerBruit(rayon, nom), long = d.length / 44100, libre = p => p.bruit && !p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
+  const d = fabriquerBruit(rayon, nom), total = d.length / 44100, debut = Math.max(0, t - total * part), decalage = Math.max(0, total * part - t), long = total - decalage, libre = p => p.bruit && (duo?.permis(p.id) ?? true) && !p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
   let p = projet.pistes.find(libre);
   if (!p && projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
   occupe = true;
@@ -2003,8 +2061,8 @@ async function poserBruit(rayon, nom) {
     try { await stockage.ecrire('sons', { id: idSon, type: 'audio/wav', octets: enWav(d) }); } catch { garde = false; }
     sons.set(idSon, { tampon, pics: moteur.calculerPics(tampon) });
     if (!p) projet.pistes.push(p = { id: nouvelId(), genre: 'prod', bruit: true, nom: 'FX', volume: .6, muet: false, morceaux: [] });
-    p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage: 0, duree: long }); p.morceaux.sort((a, b) => a.debut - b.debut);
-    occupe = false; apresMontage(); dire(garde ? `${nom} posé à ${horloge(debut)}.` : 'Ajouté, mais pas sauvegardé : ton appareil manque de place.', garde ? 2500 : 6000);
+    p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage, duree: long }); p.morceaux.sort((a, b) => a.debut - b.debut);
+    occupe = false; apresMontage(); dire(garde ? `${nom} posé à ${horloge(debut)}.` : 'Ajouté, mais pas sauvegardé : ton appareil manque de place.', garde ? 2500 : 6000); return true;
   } finally { occupe = false; }
 }
 

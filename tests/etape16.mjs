@@ -18,7 +18,7 @@ const r = await p.evaluate(async () => {
   c.plan[m.id] = [1]; const [s] = await k.rendreCompo(c, 120); out.plan = [fort(s, 0), fort(s, 2), k.dureeCompo(c, 120)]; return out;
 });
 console.log(' ', JSON.stringify(r)); for (const [s, v] of Object.entries(r)) if (Array.isArray(v) && v[0] === true && v.length === 6) assert(v[1] === 16 && v[2] > .3 && v[2] <= .951 && v[3] > .03 && v[5], s);
-assert.equal(Object.values(r).filter(v => v.length === 6 && v[0] === true).length, 6); assert.equal(r.pas[0], 88200); assert(r.pas[1] > .4 && r.pas[2] > .1 && r.pas[2] < r.pas[1] * .6 && r.pas[4] > .4 && r.pas[5] === 0); assert.deepEqual(r.signature, [true, true]); assert(r.plan[0] === 0 && r.plan[1] > .4 && Math.abs(r.plan[2] - 5.5) < 1e-9); ok('6 styles calculés, pas au bon endroit, plan, côté');
+assert.equal(Object.values(r).filter(v => v.length === 6 && v[0] === true).length, 7); assert.equal(r.pas[0], 88200); assert(r.pas[1] > .4 && r.pas[2] > .1 && r.pas[2] < r.pas[1] * .6 && r.pas[4] > .4 && r.pas[5] === 0); assert.deepEqual(r.signature, [true, true]); assert(r.plan[0] === 0 && r.plan[1] > .4 && Math.abs(r.plan[2] - 5.5) < 1e-9); ok('7 styles calculés, pas au bon endroit, plan, côté');
 /* création depuis l'accueil */
 await vue('a-accueil'); await p.tap('#ma-prod'); await vue('a-choix'); await p.click('#panneau >> text="Trap"'); await p.waitForSelector('#atelier[data-joue=motif]'); await vue('a-grille'); await large();
 let k = await compo(); assert.equal(k.canaux.length, 7); const kick = k.canaux[0].id, avant = k.motifs[0].pas[kick][1]; assert.equal(avant, 0);

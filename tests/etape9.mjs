@@ -19,7 +19,7 @@ const ouvrir = async () => {
 };
 let p = await ouvrir();
 const vue = n => p.screenshot({ path: join(vues, n + '.png') }), aller = async v => { await p.click(`#menu [data-vue=${v}]`); await p.waitForTimeout(250); }, dit = t => p.waitForFunction(t => document.getElementById('message').classList.contains('vu') && document.getElementById('message-texte').textContent.includes(t), t, { timeout: 9000 });
-assert(await p.isVisible('text=Prêt à créer')); assert.equal(await p.locator('.tuile').count(), 12);
+assert(await p.isVisible('text=Prêt à créer')); assert.equal(await p.locator('.tuile').count(), 13);
 await aller('projets'); assert(await p.isVisible('text=Aucun projet')); await p.click('text=Créer un son'); ok('menu et pages vides');
 /* profil et préférences */
 await aller('profil'); await p.click('text=Modifier'); await p.fill('#panneau input', '<i>Rad</i>'); await p.click('.couleurs button >> nth=2'); await vue('e9-identite'); await p.click('#panneau .or'); await p.waitForTimeout(200); assert.equal(await p.textContent('.identite h2'), '<i>Rad</i>');

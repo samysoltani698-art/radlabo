@@ -22,6 +22,9 @@ export const RYTHMES = {
   'Pop': { kit: 'pop', entre: [85, 150], conseil: 110, versions: [
     { kick: 'x...x...x...x...x...x...x...x...', claire: '....x.......x.......x.......x...', charley: '..x...x...x...x...x...x...x...x.', ouvert: '..............x...............x.', perc: '................................' },
     { kick: 'x.....x.x.......x.....x.x.x.....', claire: '....x.......x.......x.......x...', charley: 'x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.', ouvert: '..............................x.', perc: '..x..x....x..x....x..x....x..x..' }] },
+  'K-pop': { kit: 'pop', entre: [90, 165], conseil: 126, versions: [
+    { kick: 'x...x...x..x..x.x...x...x..x..x.', claire: '....x.......x.......x.......x..x', charley: 'x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.2.', ouvert: '..x...x...x...x...x...x...x.....', perc: '.......x......x........x......x.' },
+    { kick: 'x...x...x.....x.x...x...x.x.x...', claire: '....x.......x.......x.......x.x.', charley: '..x...x...x...x...x...x...x...xx', ouvert: '......x.......x.......x.........', perc: 'x..x..x...x...x.x..x..x...x...x.' }] },
 };
 
 // Ex. : une prod notée 70 BPM se joue à 140 en trap. On choisit la vitesse qui va au style.

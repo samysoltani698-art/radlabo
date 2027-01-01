@@ -12,6 +12,7 @@ const SONS = {
   'Lo-fi': { basse: ['Basse ronde', '808 nette', 'Basse synthé'], accords: ['Piano électrique', 'Piano feutré', 'Nappe douce'], melodie: ['Guitare', 'Boîte à musique', 'Marimba'] },
   'R&B': { basse: ['808 nette', 'Basse ronde', 'Basse synthé'], accords: ['Nappe douce', 'Piano électrique', 'Guitare'], melodie: ['Harpe', 'Flûte', 'Lead'] },
   'Pop': { basse: ['Basse synthé', 'Basse ronde', 'Basse reese'], accords: ['Nappe douce', 'Piano', 'Guitare'], melodie: ['Pluck', 'Marimba', 'Lead'] },
+  'K-pop': { basse: ['Basse synthé', '808 nette', 'Basse reese'], accords: ['Nappe douce', 'Piano électrique', 'Pluck'], melodie: ['Lead', 'Cloche', 'Pluck'] },
 };
 export const STYLES = Object.keys(SONS), COULEURS = ['Sombre', 'Triste', 'Rêveuse'];
 const SUITES = { mineur: [[0, 0, 5, 4], [0, 5, 2, 6], [5, 6, 0, 0]], majeur: [[0, 0, 5, 4], [0, 4, 5, 3], [3, 4, 5, 0]] }; // les 4 accords, un par mesure

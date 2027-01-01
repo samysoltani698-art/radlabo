@@ -6,9 +6,34 @@ export function couper(p, m, t, id) {
   const d = t - m.debut;
   if (d < MINI || d > m.duree - MINI) return null;
   const droite = { ...m, id, debut: t, decalage: m.decalage + d, duree: m.duree - d };
-  m.duree = d;
+  m.duree = d; sansFin(m); sansDebut(droite);
   p.morceaux.splice(p.morceaux.indexOf(m) + 1, 0, droite);
   return droite;
+}
+
+// Transitions d'un morceau : entree / sortie (durées en secondes), styleE / styleS (sinon un simple fondu),
+// lie (durée du mélange avec le morceau collé juste avant), repet (écart des échos).
+export const sansDebut = m => { delete m.entree; delete m.styleE; delete m.lie; return m; };
+export const sansFin = m => { delete m.sortie; delete m.styleS; delete m.repet; return m; };
+const COLLE = .02; // deux morceaux séparés de moins de 20 ms se touchent
+export const voisin = (p, m, sens) => p.morceaux.find(o => o !== m && Math.abs(sens < 0 ? o.debut + o.duree - m.debut : m.debut + m.duree - o.debut) < COLLE);
+const suite = (d, m) => d.son === m.son && Math.abs(d.debut + d.duree - m.debut) < 1e-4 && Math.abs(d.decalage + d.duree - m.decalage) < 1e-4; // simple coupe, sans rien enlever
+export const brute = (a, b) => !suite(a, b);
+
+// Ce qu'il faut vraiment jouer : soude les coupes simples et fait se chevaucher les morceaux mélangés. dureeSon(id) : Infinity pour une boucle.
+export function preparer(morceaux, dureeSon) {
+  const l = souder(morceaux), ok = v => (v > 0 ? v : 0);
+  for (const m of l) { m.entree = ok(m.entree); m.sortie = ok(m.sortie); }
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1], b = l[i], joint = b.debut;
+    if (!(b.lie > 0) || Math.abs(a.debut + a.duree - joint) >= COLLE) continue;
+    const moitie = Math.min(b.lie, a.duree, b.duree) / 2, avant = Math.min(moitie, b.decalage), apres = Math.max(0, Math.min(moitie, dureeSon(a.son) - a.decalage - a.duree));
+    if (avant + apres < .004) continue;
+    a.duree = joint - a.debut + apres; b.debut -= avant; b.decalage -= avant; b.duree += avant;
+    a.sortie = b.entree = avant + apres; delete a.styleS; delete b.styleE;
+  }
+  for (const m of l) { const s = m.entree + m.sortie; if (s > m.duree) { m.entree *= m.duree / s; m.sortie *= m.duree / s; } }
+  return l;
 }
 
 export const effacer = (p, m) => { p.morceaux = p.morceaux.filter(x => x !== m); };
@@ -30,9 +55,9 @@ export function poser(p, m, nouvelId) {
   const a = m.debut, b = a + m.duree;
   for (const o of [...p.morceaux]) {
     if (o === m || o.debut + o.duree <= a + 1e-6 || o.debut >= b - 1e-6) continue;
-    const reste = o.debut + o.duree > b + MINI ? { ...o, id: nouvelId(), debut: b, decalage: o.decalage + b - o.debut, duree: o.debut + o.duree - b } : null;
+    const reste = o.debut + o.duree > b + MINI ? sansDebut({ ...o, id: nouvelId(), debut: b, decalage: o.decalage + b - o.debut, duree: o.debut + o.duree - b }) : null;
     if (reste) p.morceaux.push(reste);
-    if (o.debut < a - MINI) o.duree = a - o.debut; else effacer(p, o);
+    if (o.debut < a - MINI) { o.duree = a - o.debut; sansFin(o); } else effacer(p, o);
   }
   p.morceaux.sort((x, y) => x.debut - y.debut);
 }
@@ -42,7 +67,7 @@ export function souder(morceaux) {
   const r = [];
   for (const m of [...morceaux].sort((a, b) => a.debut - b.debut)) {
     const d = r.at(-1);
-    if (d && d.son === m.son && Math.abs(d.debut + d.duree - m.debut) < 1e-4 && Math.abs(d.decalage + d.duree - m.decalage) < 1e-4) d.duree = m.debut + m.duree - d.debut;
+    if (d && suite(d, m) && !d.sortie && !m.entree && !m.lie) { d.duree = m.debut + m.duree - d.debut; if (m.sortie) Object.assign(d, { sortie: m.sortie, styleS: m.styleS, repet: m.repet }); }
     else r.push({ ...m });
   }
   return r;

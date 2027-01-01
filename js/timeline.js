@@ -77,6 +77,18 @@ export function dessinerPiste(p, bande) {
       }
       g.restore();
     }
+    // Transitions : un coin sombre suit la courbe du fondu ; un losange marque deux morceaux mélangés.
+    if (m.entree || m.sortie) {
+      g.save(); g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9); g.clip();
+      for (const [d, x, sens, style] of [[m.entree, x0, 1, m.styleE], [m.sortie, x1, -1, m.styleS]]) {
+        if (!d) continue; const w = Math.min(d, m.duree) / parPx * sens;
+        const trait = () => { for (let i = 0; i <= 12; i++) g.lineTo(x + w * i / 12, h - (h - 2) * Math.sin(Math.PI / 2 * i / 12)); };
+        g.beginPath(); g.moveTo(x, h); trait(); g.lineTo(x, 0); g.closePath(); g.fillStyle = '#040705b8'; g.fill();
+        g.beginPath(); trait(); g.lineWidth = 2; g.strokeStyle = '#f4dc9a'; g.setLineDash(style ? [4, 4] : []); g.stroke(); g.setLineDash([]);
+      }
+      g.restore();
+    }
+    if (m.lie && x0 > 0) { g.fillStyle = '#f4dc9a'; g.beginPath(); g.moveTo(x0, h / 2 - 9); g.lineTo(x0 + 8, h / 2); g.lineTo(x0, h / 2 + 9); g.lineTo(x0 - 8, h / 2); g.fill(); }
     if (vu) { g.lineWidth = 2; g.strokeStyle = '#f4dc9a'; g.beginPath(); g.roundRect(x0 + 1.5, 2, Math.max(1, x1 - x0 - 3), h - 4, 8); g.stroke(); }
   }
 }

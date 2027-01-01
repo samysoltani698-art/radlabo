@@ -23,7 +23,7 @@ const jouable = x => typeof x.instrument === 'string' && x.prises && typeof x.pr
 // Un fichier peut être abîmé ou bricolé : on ne garde que ce qui ressemble vraiment à un projet.
 const valable = p => p && typeof p === 'object' && typeof p.id === 'string' && Array.isArray(p.pistes) && p.pistes.length <= 50 && p.pistes.every(x => x && typeof x.id === 'string' && ['prod', 'voix', 'batterie', 'instrument', 'compo'].includes(x.genre) && (x.genre !== 'compo' || (compoValable(x.compo) && nombre(p.tempo) && p.tempo >= 50 && p.tempo <= 220)) && (x.genre !== 'instrument' || jouable(x))
   && (x.genre !== 'batterie' || (x.motif && typeof x.motif.style === 'string' && x.motif.grille && nombre(p.tempo) && p.tempo >= 50 && p.tempo <= 220))
-  && Array.isArray(x.morceaux) && (x.morceaux.length || x.genre === 'voix') && x.morceaux.every(m => m && typeof m.son === 'string' && [m.debut, m.decalage, m.duree].every(nombre)));
+  && Array.isArray(x.morceaux) && (x.morceaux.length || x.genre === 'voix') && x.morceaux.every(m => m && typeof m.son === 'string' && [m.debut, m.decalage, m.duree].every(nombre) && ['entree', 'sortie', 'lie', 'repet'].every(k => m[k] === undefined || (nombre(m[k]) && m[k] >= 0 && m[k] <= 60))));
 
 export const pisteValable = (p, tempo) => !!valable({ id: 'x', tempo, pistes: [p] }) && typeof p.nom === 'string';
 
