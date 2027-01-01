@@ -36,6 +36,8 @@
   <symbol id="i-moins" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-annuler" viewBox="0 0 24 24"><path d="M8.5 4.5 4 9l4.5 4.5M4.5 9H14a5.5 5.5 0 0 1 0 11h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-retablir" viewBox="0 0 24 24"><path d="M15.5 4.5 20 9l-4.5 4.5M19.5 9H10a5.5 5.5 0 0 0 0 11h3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-avant" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-apres" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-copier" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8V6.5A2.5 2.5 0 0 0 13 4H6.5A2.5 2.5 0 0 0 4 6.5V13a2.5 2.5 0 0 0 2.5 2.5H8" stroke-linecap="round"/></symbol>
   <symbol id="i-coller" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="2.5"/><path d="M9 3h6v4H9zM12 11v6M9.5 14.5 12 17l2.5-2.5"/></symbol>
   <symbol id="i-couper" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6.5" r="2.7"/><circle cx="6" cy="17.5" r="2.7"/><path d="M8.3 8 20 17.5M8.3 16 20 6.5"/></g></symbol>
@@ -144,6 +146,11 @@
   <button id="effacer" class="mot danger" hidden><svg><use href="#i-effacer"/></svg>Effacer</button>
   <button id="moins" aria-label="Dézoomer"><svg><use href="#i-moins"/></svg></button>
   <button id="plus" aria-label="Zoomer"><svg><use href="#i-plus"/></svg></button>
+</div>
+<div id="placer" role="group" aria-label="Placer la copie">
+  <div class="tete"><div><b id="placer-ou" aria-live="polite"></b><small id="placer-info"></small></div><button id="placer-non">Annuler</button></div>
+  <div class="crans" id="placer-pas" role="group" aria-label="Déplacer de"></div>
+  <div class="bas"><button id="placer-tot" aria-label="Plus tôt"><svg><use href="#i-avant"/></svg></button><button id="placer-lire"><svg><use href="#i-play"/></svg>Écouter</button><button id="placer-tard" aria-label="Plus tard"><svg><use href="#i-apres"/></svg></button><button id="placer-ok">C'est bon</button></div>
 </div>
 <nav id="menu" aria-label="Menu" hidden>
   <button data-vue="accueil"><svg><use href="#i-maison"/></svg>Accueil</button>

@@ -30,6 +30,14 @@ export function zoomer(facteur, ancre) {
   debutVue = x - visible() * (dedans ? part : .5);
   borner(); dessinerTout();
 }
+// Montre le passage [t, t + long] : sans rien changer s'il est déjà bien visible.
+export function cadrer(t, long, span) {
+  if (span && visible() > span) zoom = Math.max(1, total() / span);
+  if (t < debutVue + visible() * .04 || t + Math.min(long, visible() * .5) > debutVue + visible() * .96) debutVue = t - visible() * .25;
+  borner(); dessinerTout();
+}
+export const vue = () => [zoom, debutVue];
+export function remettreVue([z, d]) { zoom = z; debutVue = d; borner(); dessinerTout(); }
 export function remettreAZero() { zoom = 1; debutVue = 0; etendue = 0; choisi = null; }
 
 // Pendant la lecture zoomée, la vue suit la tête de lecture.
@@ -42,6 +50,11 @@ const TEINTES = { prod: ['#102a1b', '#1f5136', '#5fae82'], voix: ['#2a210d', '#5
 export function dessinerPiste(p, bande) {
   const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, teinte = TEINTES[p.genre] || TEINTES.prod;
   const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;
+  const gr = app.grille?.();
+  if (gr) { // pendant qu'on place une copie : les mesures et les temps
+    const b = 60 / gr.bpm, n = b / parPx > 9 ? 1 : 4;
+    for (let i = Math.ceil((v0 - gr.premier) / b / n) * n; gr.premier + i * b < v0 + span; i++) if (!(i % n)) { g.fillStyle = i % 4 ? '#163524' : '#3f7d5a'; if (b * n / parPx > 5) g.fillRect((gr.premier + i * b - v0) / parPx, 0, 1, h); }
+  }
   const ordre = [...p.morceaux].sort((a, b) => (a.id === choisi) - (b.id === choisi)); // le morceau choisi passe devant
   for (const m of ordre) {
     const debut = debutDe(p, m), x0 = (debut - v0) / parPx, x1 = (debut + m.duree - v0) / parPx;
@@ -151,8 +164,10 @@ export function brancherTimeline(options) {
     if (e.pointerId !== g.id) return;
     geste = null; cancelAnimationFrame(boucle);
     if (g.mode === 'morceau') {
+      etendue = 0;
+      if (!annule && app.pose?.(g.m, g.origine)) return;
       if (annule) g.m.debut = g.origine; else poser(g.p, g.m, app.nouvelId);
-      etendue = 0; borner(); app.finGeste();
+      borner(); app.finGeste();
     } else if (!g.mode && !annule) {
       choisi = g.m?.id ?? null;
       app.toucher(instant(e, g.cadre)); dessinerTout();

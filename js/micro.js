@@ -2,6 +2,7 @@
 import { prefs } from './preferences.js';
 import { contexte, reveiller, session, sortieDirecte } from './moteur.js';
 
+const attendre = s => new Promise(ok => setTimeout(ok, s * 1000)), aTemps = p => Promise.race([p, attendre(1)]);
 const modules = new WeakMap(), directs = new WeakMap();
 
 // Les micros disponibles. Leur nom n'est donné par le téléphone qu'une fois l'autorisation accordée.
@@ -14,33 +15,48 @@ const BLUETOOTH = /airpods|bluetooth|buds|beats|bose|jbl|sony|jabra|marshall|sou
 export const bluetooth = async () => (await micros()).some(m => BLUETOOTH.test(m.nom));
 
 // Renvoie { debut (s), blocs, taux, surBloc, surPerte, fermer }.
-export async function ouvrirMicro() {
+export async function ouvrirMicro(arret = {}) { // arret.oui : on a annulé, inutile d'attendre
   session('play-and-record');
   let flux; const choisi = prefs.micro && (await micros()).find(m => m.nom === prefs.micro)?.id;
+  // Sans les traitements « appel téléphonique », qui abîment le chant.
+  const demander = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, ...(choisi ? { deviceId: { ideal: choisi } } : {}) } });
   try {
-    // Sans les traitements « appel téléphonique », qui abîment le chant.
-    flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, ...(choisi ? { deviceId: { ideal: choisi } } : {}) } });
+    flux = await demander();
     await reveiller();
     const ac = contexte();
     if (!modules.has(ac)) modules.set(ac, ac.audioWorklet.addModule(new URL('./capture.worklet.js', import.meta.url)));
     await modules.get(ac);
-    const source = ac.createMediaStreamSource(flux);
+    let source = ac.createMediaStreamSource(flux);
     const noeud = new AudioWorkletNode(ac, 'capture', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
     source.connect(noeud).connect(ac.destination); // sortie muette, mais nécessaire pour que le micro soit lu
-    const micro = { taux: ac.sampleRate, debut: null, blocs: [], surBloc: null, surPerte: null };
-    let ouvert = true, muet;
+    const micro = { taux: ac.sampleRate, debut: null, blocs: [], surBloc: null, surPerte: null, vivant: false, pret: false };
+    let ouvert = true, muet, direct = null, sortie = null, humide = null, zeros = 0, reprises = 0, enReprise = false;
     noeud.port.onmessage = ({ data }) => {
       if (!ouvert) return;
       micro.debut ??= data.debut / ac.sampleRate;
       micro.blocs.push(data.bloc);
       micro.surBloc?.(data.bloc);
+      // Un vrai micro a toujours un peu de souffle : que des zéros, c'est qu'il ne livre rien.
+      if (data.bloc.some(v => v)) { zeros = 0; micro.vivant = true; } else if (++zeros * 2048 / ac.sampleRate > 1.2 && micro.pret && !enReprise && reprises < 2) { reprises++; zeros = 0; rouvrir().catch(() => {}); }
     };
-    const piste = flux.getAudioTracks()[0];
-    piste.onended = () => micro.surPerte?.();
-    piste.onmute = () => { muet = setTimeout(() => micro.surPerte?.(), 700); };
-    piste.onunmute = () => clearTimeout(muet);
+    const surveiller = () => {
+      const piste = flux.getAudioTracks()[0];
+      piste.onended = () => micro.surPerte?.();
+      piste.onmute = () => { clearTimeout(muet); muet = setTimeout(() => micro.surPerte?.(), 700); };
+      piste.onunmute = () => clearTimeout(muet);
+    };
+    const lacher = () => { clearTimeout(muet); for (const t of flux.getTracks()) { t.onended = t.onmute = t.onunmute = null; t.stop(); } source.disconnect(); };
+    // Referme et rouvre le micro sans interrompre la prise : l'horloge continue, rien ne se décale.
+    const rouvrir = async () => {
+      enReprise = true;
+      try {
+        lacher(); await attendre(.12); if (!ouvert) return;
+        const neuf = await demander(); if (!ouvert) return neuf.getTracks().forEach(t => t.stop());
+        flux = neuf; await aTemps(reveiller()); source = ac.createMediaStreamSource(flux); source.connect(noeud); if (direct) source.connect(direct); surveiller();
+      } finally { enReprise = false; }
+    };
+    surveiller();
     // Fait entendre la voix corrigée en direct. surAlerte('siffle' ou 'fuite'), surNote({ note, ecart }).
-    let direct = null, sortie = null, humide = null;
     micro.reglerRetour = ({ volume = 1, reverb = 0 }) => { sortie?.gain.setTargetAtTime(volume, ac.currentTime, .02); humide?.gain.setTargetAtTime(reverb, ac.currentTime, .02); };
     micro.ecouter = async (reglage, surAlerte, surNote) => {
       if (!directs.has(ac)) directs.set(ac, ac.audioWorklet.addModule(new URL('./direct.worklet.js', import.meta.url)));
@@ -58,12 +74,17 @@ export async function ouvrirMicro() {
     micro.fermer = () => {
       if (!ouvert) return;
       micro.taire();
-      ouvert = false; clearTimeout(muet);
-      piste.onended = piste.onmute = null;
-      source.disconnect(); noeud.disconnect(); noeud.port.onmessage = null;
-      flux.getTracks().forEach(t => t.stop());
+      ouvert = false;
+      lacher(); noeud.disconnect(); noeud.port.onmessage = null;
       session('playback');
     };
+    // Au premier démarrage, un iPhone peut ouvrir le micro sans livrer de son : on attend d'en recevoir, sinon on le rouvre.
+    const arrive = async s => { for (let i = 0; i < s * 25 && !micro.vivant && !arret.oui; i++) await attendre(.04); return micro.vivant || arret.oui; };
+    if (!await arrive(prefs.casque === 'bt' ? 1.4 : .7)) {
+      await rouvrir();
+      if (!await arrive(.9)) { await aTemps(ac.suspend()); await aTemps(ac.resume()); await rouvrir(); await arrive(.9); }
+    }
+    micro.pret = true;
     return micro;
   } catch (e) {
     flux?.getTracks().forEach(t => t.stop());
@@ -80,7 +101,6 @@ export function assembler(blocs) {
 }
 
 /* ---------- mesure du retard ---------- */
-const attendre = s => new Promise(ok => setTimeout(ok, s * 1000));
 const BIPS = 5, ECART = .8, RETARD_MAX = .7;
 
 // Un « pioup » très reconnaissable, qui monte de 900 à 5000 Hz.
@@ -162,8 +182,9 @@ export function chercherTa(son, taux, prevus) { // prevus : instants des tics, e
   return bons.length >= 5 && milieu > -.05 ? Math.max(0, bons.reduce((a, b) => a + b, 0) / bons.length) : null;
 }
 export async function mesurerVoix(surTic, arret = {}) {
-  const micro = await ouvrirMicro();
+  const micro = await ouvrirMicro(arret);
   try {
+    if (arret.oui) return null;
     const ac = contexte(), taux = ac.sampleRate; await attendre(.8); // les écouteurs Bluetooth changent de mode quand le micro s'ouvre
     const t0 = ac.currentTime + .2;
     for (let i = 0; i < TICS; i++) { const o = ac.createOscillator(), g = ac.createGain(), t = t0 + i * PAS_TIC; o.frequency.value = i % 4 ? 1000 : 1500; g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + .05); o.connect(g).connect(sortieDirecte()); o.start(t); o.stop(t + .06); }

@@ -36,16 +36,20 @@ export const fauxMicro = () => {
     }
     return relier.call(this, d, ...r);
   };
+  faux.ecoute = () => { const a = ac.createAnalyser(); relier.call(melange, a); return a; };
   navigator.mediaDevices.getUserMedia = async () => {
     if (faux.mode === 'refus') throw new DOMException('non', 'NotAllowedError');
     const d = ac.createDelay(1), g = ac.createGain(), s = ac.createMediaStreamDestination();
     d.delayTime.value = faux.retard; g.gain.value = faux.mode === 'sourd' ? 0 : faux.gain;
     relier.call(melange, d); relier.call(d, g); relier.call(g, s);
-    if (faux.chant) { // une vraie « personne » chante dans le micro, en boucle
+    const mort = faux.mode !== 'sourd' && faux.morts-- > 0;
+    if (faux.chant && !mort) { // une vraie « personne » chante dans le micro, en boucle
       const { voixExemple } = await import('/js/autotune.js'), x = voixExemple(ac.sampleRate), b = ac.createBuffer(1, x.length, ac.sampleRate), v = ac.createBufferSource(), n = ac.createGain();
       b.copyToChannel(x, 0); v.buffer = b; v.loop = true; n.gain.value = faux.chant; relier.call(v, n); relier.call(n, s); v.start(ac.currentTime + (faux.attente || 0));
     }
-    faux.piste = s.stream.getAudioTracks()[0];
+    if (faux.mode !== 'sourd' && !mort) { const b = ac.createBuffer(1, 4800, ac.sampleRate), v = ac.createBufferSource(); b.copyToChannel(Float32Array.from({ length: 4800 }, () => (Math.random() - .5) * 2e-6), 0); v.buffer = b; v.loop = true; relier.call(v, s); v.start(); } // souffle d'un vrai micro
+    else if (faux.mode !== 'sourd') { g.gain.value = 0; faux.muets = (faux.muets || 0) + 1; g.disconnect(); }
+    faux.ouvertures = (faux.ouvertures || 0) + 1; faux.piste = s.stream.getAudioTracks()[0];
     return s.stream;
   };
 };

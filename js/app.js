@@ -453,6 +453,7 @@ function pause() { moteur.arreter(); etatLecture(); }
 const basculer = () => (moteur.joue() ? pause() : lire());
 function etatLecture() {
   const j = moteur.joue();
+  $('placer-lire').innerHTML = `<svg><use href="#i-${j ? 'pause' : 'play'}"/></svg>${j ? 'Pause' : 'Écouter'}`;
   for (const b of [$('lecture'), $('ecouter')]) b.querySelector('use').setAttribute('href', j ? '#i-pause' : '#i-play');
   for (const b of [$('lecture'), $('centre'), $('ecouter')]) b.setAttribute('aria-label', j ? 'Pause' : 'Lecture');
 }
@@ -535,7 +536,7 @@ async function commencer() {
   $('message').classList.remove('vu');
   $('rec').setAttribute('aria-label', 'Arrêter l\'enregistrement');
   moteur.allerA(depuis); afficher(); scrollTo(0, 0);
-  try { p.micro = await micro.ouvrirMicro(); }
+  try { p.micro = await micro.ouvrirMicro({ get oui() { return prise !== p; } }); }
   catch (e) { if (prise === p) { ranger(p); dire(erreurMicro(e), 6000); } return; }
   if (prise !== p) return p.micro.fermer(); // annulé pendant la demande d'autorisation
   if (prefs.casque !== 'bt' && !prefs.pasBt && await micro.bluetooth()) { if (prise === p) { ranger(p); vuBluetooth(commencer); } return; }
@@ -813,6 +814,7 @@ function reglageCalage(p, corps) {
 /* ---------- affichage ---------- */
 function afficher() {
   const vide = accueil;
+  if (pose && (accueil || prise || !ouPose())) finPose();
   localStorage.setItem('radlabo-ouvert', accueil ? '' : projet.id);
   montrerNom();
   document.body.classList.toggle('texte', vueTexte);
@@ -903,37 +905,109 @@ function couper() {
   valider(); redessiner(); etatEdition();
 }
 /* ---------- copier, coller ---------- */
-let copie = null; // { piste, morceaux (à partir de zéro), long, projet, vu, suite }
+let copie = null; // { piste, morceaux (à partir de zéro), long, projet, debut, g (grille), vu, suite }
+let pose = null; // la copie qu'on est en train de placer : { ids, origine, neuve, g, phase, vue }
+let pasPose = 0; // dernier pas choisi
+const PAS_TEMPO = [['Mesure', 4], ['Temps', 1], ['¼ temps', .25], ['Très fin', 0]], PAS_LIBRE = [['1 s', 1], ['0,1 s', .1], ['Très fin', 0]];
+let grilleProd = null;
+// Le tempo du projet, sinon celui entendu dans la prod (sans rien changer au projet).
+function grille() {
+  if (projet.tempo) return { bpm: projet.tempo, premier: projet.premier || 0 };
+  const m = prod()?.morceaux[0]; if (!m || !sons.get(m.son)) return null;
+  const cle = [projet.id, m.son, m.debut, m.decalage].join();
+  if (grilleProd?.cle !== cle) { let r = null; try { r = analyserProd(); } catch (e) { console.warn(e); } grilleProd = { cle, g: r && { bpm: r.bpm, premier: r.premier, doute: !r.sur } }; }
+  return grilleProd.g;
+}
 function copier(p, morceaux) {
   if (occupe || !morceaux.length) return;
-  const d0 = Math.min(...morceaux.map(m => m.debut)), long = Math.max(...morceaux.map(m => m.debut + m.duree)) - d0;
+  const d0 = Math.min(...morceaux.map(m => m.debut)), long = Math.max(...morceaux.map(m => m.debut + m.duree)) - d0, debut = d0 - (p.ajust || 0);
   // « suite » : si on colle sans toucher ailleurs, la copie se place juste après l'original.
-  copie = { piste: structuredClone({ ...p, morceaux: [] }), morceaux: morceaux.map(m => ({ ...m, debut: m.debut - d0 })), long, projet: projet.id, vu: moteur.ou(), suite: d0 + long - (p.ajust || 0) };
+  const k = copie = { piste: structuredClone({ ...p, morceaux: [] }), morceaux: morceaux.map(m => ({ ...m, debut: m.debut - d0 })), long, debut, projet: projet.id, vu: moteur.ou(), suite: debut + long };
   etatEdition(); dire('Copié. Touche l\'endroit où le mettre, puis Coller.', 4000);
+  souffler().then(() => { if (k.projet === projet.id && !occupe && !prise) k.g ??= grille(); });
+}
+// La piste qui reçoit la copie : la sienne si la place est libre, sinon une nouvelle. Coller n'efface jamais rien.
+function hote(k, t) {
+  const o = projet.pistes.find(p => p.id === k.piste.id);
+  if (o && (duo?.permis(o.id) ?? true) && montage.libre(o, t + (o.ajust || 0), k.long)) return o;
+  if (pose?.neuve) return pose.neuve;
+  if (projet.pistes.length >= PISTES_MAX) return null;
+  const base = k.piste.nom.replace(/ \(copie( \d+)?\)$/, ''), pris = new Set(projet.pistes.map(x => x.nom)); let nom = base;
+  if (pris.has(nom)) { nom = base + ' (copie)'; for (let n = 2; pris.has(nom); n++) nom = `${base} (copie ${n})`; }
+  return { ...structuredClone(o || k.piste), id: nouvelId(), nom, muet: false, morceaux: [] };
+}
+function loger1(k, p, t, morceaux) {
+  p.morceaux.push(...morceaux.map(m => ({ ...m, debut: t + (p.ajust || 0) + m.debut }))); p.morceaux.sort((a, b) => a.debut - b.debut);
+  if (!projet.pistes.includes(p)) { const i = projet.pistes.findIndex(x => x.id === k.piste.id); projet.pistes.splice(i < 0 ? projet.pistes.length : i + 1, 0, p); return true; }
+  return false;
 }
 async function coller() {
   if (!copie || occupe || prise) return;
+  if (pose) finPose();
   const k = copie, ailleurs = k.projet !== projet.id;
   if (ailleurs && !['voix', 'prod'].includes(k.piste.genre)) return dire('Entre deux projets, seules les voix et les prods se collent.', 4500);
-  const t = Math.max(0, !ailleurs && Math.abs(moteur.ou() - k.vu) < .02 ? k.suite : moteur.ou()), origine = projet.pistes.find(p => p.id === k.piste.id);
-  // Sur sa piste si la place est libre, sinon sur une nouvelle : coller n'efface jamais rien.
-  let p = origine && (duo?.permis(origine.id) ?? true) && montage.libre(origine, t + (origine.ajust || 0), k.long) ? origine : null; const neuve = !p;
-  if (neuve) {
-    if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
-    const base = k.piste.nom.replace(/ \(copie( \d+)?\)$/, ''), pris = new Set(projet.pistes.map(x => x.nom)); let nom = base;
-    if (pris.has(nom)) { nom = base + ' (copie)'; for (let n = 2; pris.has(nom); n++) nom = `${base} (copie ${n})`; }
-    p = { ...structuredClone(origine || k.piste), id: nouvelId(), nom, muet: false, morceaux: [] };
-  }
-  const neufs = k.morceaux.map(m => ({ ...m, id: nouvelId(), debut: t + (p.ajust || 0) + m.debut })), jouait = moteur.joue();
-  pause(); p.morceaux.push(...neufs); p.morceaux.sort((a, b) => a.debut - b.debut);
-  if (neuve) { const i = projet.pistes.indexOf(origine); projet.pistes.splice(i < 0 ? projet.pistes.length : i + 1, 0, p); }
-  occupe = true; let perdus = 0;
-  try { perdus = await chargerSons([p], projet.tempo); if (ailleurs) await accorderTout(projet); } finally { occupe = false; }
-  if (perdus) { p.morceaux = p.morceaux.filter(m => !neufs.includes(m)); if (neuve) projet.pistes = projet.pistes.filter(x => x !== p); copie = null; afficher(); return dire('Ce son n\'existe plus. Copie-le à nouveau.', 5000); }
-  moteur.allerA(t); Object.assign(k, { vu: t, suite: t + k.long });
-  timeline.choisir(neufs[0].id); valider(); afficher(); timeline.suivre(t); if (jouait) lire();
-  dire(neuve ? 'Collé sur une nouvelle piste.' : 'Collé.', 3000, ['Annuler', annuler]);
+  const suite = !ailleurs && Math.abs(moteur.ou() - k.vu) < .02, voulu = suite ? k.suite : moteur.ou();
+  pause(); occupe = true; let g, p, t, perdus = 0, neuve, neufs; const pr = projet;
+  try {
+    if (!projet.tempo && prod()) { dire('J\'écoute le rythme de ta prod…', 0); await souffler(); }
+    g = grille(); if (!ailleurs) k.g ??= g; $('message').classList.remove('vu');
+    const phase = k.g ? (k.debut - k.g.premier) / (60 / k.g.bpm) : 0;
+    t = g ? montage.caler(voulu, g, 4, phase, suite) : Math.max(0, voulu);
+    p = hote(k, t); if (!p) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
+    neufs = k.morceaux.map(m => ({ ...m, id: nouvelId() })); neuve = loger1(k, p, t, neufs);
+    perdus = await chargerSons([p], projet.tempo); if (ailleurs) await accorderTout(projet);
+    pose = { k, ids: neufs.map(m => m.id), neuve: neuve ? p : null, g, phase, vue: timeline.vue() };
+  } finally { occupe = false; }
+  if (pr !== projet) return;
+  if (perdus) { pose = null; p.morceaux = p.morceaux.filter(m => !neufs.some(x => x.id === m.id)); if (neuve) projet.pistes = projet.pistes.filter(x => x !== p); copie = null; afficher(); return dire('Ce son n\'existe plus. Copie-le à nouveau.', 5000); }
+  pasPose = 0; valider(); montrerPose(t, true);
 }
+/* placer la copie : flèches, toucher ou glisser, toujours calé sur le tempo */
+const pasActuels = () => (pose.g ? PAS_TEMPO : PAS_LIBRE);
+function ouPose() { // où est la copie en ce moment
+  for (const p of projet.pistes) { const l = p.morceaux.filter(m => pose.ids.includes(m.id)); if (l.length) return { p, l, t: Math.min(...l.map(m => m.debut)) - (p.ajust || 0) }; }
+  return null;
+}
+async function bougerPose(voulu, exact, rejouer = moteur.joue()) {
+  const o = pose && ouPose(); if (!o || occupe) return;
+  const k = pose.k, unite = pasActuels()[pasPose][1]; pause();
+  const t = Math.max(0, !exact && pose.g && unite ? montage.caler(voulu, pose.g, unite, pose.phase) : voulu);
+  const seuls = o.l.map(m => ({ ...m, debut: m.debut - (o.p.ajust || 0) - o.t })), garde = o.p.morceaux, liste = projet.pistes;
+  o.p.morceaux = garde.filter(m => !pose.ids.includes(m.id)); if (o.p === pose.neuve || (!o.p.morceaux.length && o.p.id !== k.piste.id)) { pose.neuve = o.p; projet.pistes = liste.filter(x => x !== o.p); }
+  const p = hote(k, t); if (!p) { o.p.morceaux = garde; projet.pistes = liste; return dire('Pas de place ici.'); }
+  occupe = true; try { if (loger1(k, p, t, seuls)) { pose.neuve = p; await chargerSons([p], projet.tempo); } } finally { occupe = false; }
+  if (!pose) return;
+  const avant = present; valider(); if (present !== avant && passe.at(-1) === avant) passe.pop(); // un seul « annuler » pour tout le placement
+  montrerPose(t, rejouer);
+}
+function montrerPose(t, rejouer) {
+  const k = pose.k; Object.assign(k, { vu: t, suite: t + k.long });
+  timeline.choisir(pose.ids[0]); moteur.allerA(t); document.body.classList.add('pose'); afficher();
+  timeline.cadrer(t, k.long, Math.max(14, k.long * 1.6));
+  $('pistes').querySelectorAll('.piste')[projet.pistes.findIndex(p => p.morceaux.some(m => m.id === pose.ids[0]))]?.scrollIntoView({ block: 'nearest' });
+  const g = pose.g, b = g && Math.floor((t - g.premier) / (60 / g.bpm) + .02), neuve = pose.neuve && projet.pistes.includes(pose.neuve);
+  const s = Math.floor(t % 60), c = Math.floor(t * 100 + .5) % 100, heure = `${Math.floor(t / 60)}:${String(s).padStart(2, '0')},${String(c).padStart(2, '0')}`;
+  $('placer-ou').textContent = !g ? heure : b < 0 ? 'Avant la mesure 1' : `Mesure ${Math.floor(b / 4) + 1}, temps ${b % 4 + 1}`;
+  $('placer-info').textContent = [g ? heure : '', g ? String(+g.bpm.toFixed(1)).replace('.', ',') + (g.doute ? ' BPM, pas sûr' : ' BPM') : 'Pas de tempo trouvé', neuve ? 'nouvelle piste' : ''].filter(Boolean).join(' · ');
+  $('placer-pas').textContent = '';
+  pasActuels().forEach(([nom], i) => { const x = document.createElement('button'); x.textContent = nom; x.setAttribute('aria-pressed', i === pasPose); x.onclick = () => { pasPose = i; [...$('placer-pas').children].forEach((y, n) => y.setAttribute('aria-pressed', n === i)); }; $('placer-pas').append(x); });
+  if (rejouer) ecouterPose();
+}
+function ecouterPose() { // on part une mesure avant, pour sentir l'enchaînement
+  const o = pose && ouPose(); if (!o) return;
+  moteur.allerA(Math.max(0, o.t - (pose.g ? 240 / pose.g.bpm : 2))); lire();
+}
+function finPose() {
+  if (!pose) return;
+  const { vue, k } = pose; pose = null; document.body.classList.remove('pose');
+  if (accueil || prise) return;
+  pause(); moteur.allerA(k.vu); timeline.remettreVue(vue); etatEdition();
+}
+const pousser = sens => { const o = pose && ouPose(); if (!o) return; const u = pasActuels()[pasPose][1]; bougerPose(o.t + sens * (u ? (pose.g ? u * 60 / pose.g.bpm : u) : .01), true); };
+$('placer-tot').onclick = () => pousser(-1); $('placer-tard').onclick = () => pousser(1);
+$('placer-lire').onclick = () => (moteur.joue() ? pause() : ecouterPose());
+$('placer-ok').onclick = () => { finPose(); dire('Collé.', 2500, ['Annuler', annuler]); };
+$('placer-non').onclick = () => { finPose(); annuler(); };
 function effacerMorceau() {
   const c = timeline.trouver(projet.pistes);
   if (!c || occupe) return;
@@ -959,8 +1033,13 @@ timeline.brancherTimeline({
     for (let t = projet.premier || 0; t < longueur() + 30; t += b) r.push(t);
     return r;
   },
+  grille: () => pose?.g,
+  pose: (m, origine) => { // la copie glissée au doigt se cale toute seule
+    if (!pose?.ids.includes(m.id)) return false;
+    const ecart = m.debut - origine; m.debut = origine; bougerPose(ouPose().t + ecart, false, jouaitAvant); return true;
+  },
   change: () => { dernierDessin = ''; $('moins').disabled = timeline.zoome() === 1; },
-  toucher: t => { deplacer(t); finDeplacement(); etatEdition(); },
+  toucher: t => { if (pose) return bougerPose(t); deplacer(t); finDeplacement(); etatEdition(); },
   debutGeste: () => { jouaitAvant = moteur.joue(); pause(); },
   finGeste: () => { apresMontage(); if (jouaitAvant) lire(); },
 });
@@ -2095,6 +2174,9 @@ addEventListener('keydown', e => {
   else if (cmd && k === 'c' && !accueil && !String(getSelection()) && timeline.trouver(projet.pistes)) { e.preventDefault(); $('copier').click(); }
   else if (cmd && k === 'v' && !accueil && copie) { e.preventDefault(); coller(); }
   else if (cmd || e.altKey) return;
+  else if (pose && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); pousser(k === 'arrowleft' ? -1 : 1); }
+  else if (pose && k === 'enter' && !e.target.closest('button')) $('placer-ok').click();
+  else if (pose && k !== ' ') return;
   else if (k === 'delete' || k === 'backspace') effacerMorceau();
   else if (k === 's') couper();
   else if (e.code === 'Space' && !e.target.closest('button,label')) { e.preventDefault(); basculer(); }
