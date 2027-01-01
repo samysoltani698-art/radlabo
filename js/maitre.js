@@ -11,6 +11,21 @@ export const MASTERS = { // cible : volume perçu visé, en LUFS
   'Large': { cible: -12, boue: -1, presence: .5, air: 2, colle: 28, large: 135 },
   'Cassette': { cible: -13, graves: 1, boue: 1, presence: -1, air: -6, colle: 50, chaleur: 70, large: 85 },
   'Radio': { cible: -10.5, graves: -1, boue: -1, presence: 2.5, air: 1, colle: 75, chaleur: 15, large: 92 },
+  'Transparent': { cible: -14, colle: 10 },
+  'Streaming': { cible: -14, graves: .5, boue: -1, presence: .5, air: 1, colle: 28 },
+  'Punch': { cible: -10.5, graves: 1.5, boue: -2, presence: 1.5, air: 1, colle: 48, chaleur: 12 },
+  'Club': { cible: -9.5, graves: 3, boue: -2.5, presence: 1, air: 1.5, colle: 55, chaleur: 20, large: 108 },
+  'Brillant': { cible: -11, graves: .5, boue: -2, presence: 1.5, air: 3.5, colle: 42, chaleur: 8, large: 115 },
+  'Sombre': { cible: -10.5, graves: 2.5, boue: -.5, presence: -.5, air: -3, colle: 52, chaleur: 25 },
+  'Saturé': { cible: -9.5, graves: 2, boue: -1, presence: 1, air: .5, colle: 65, chaleur: 80 },
+  'Cinéma': { cible: -14, graves: 2, boue: -1.5, air: 2, colle: 16, large: 128 },
+  'Vinyle': { cible: -13, graves: 1, boue: .5, presence: -.5, air: -3.5, colle: 42, chaleur: 50, large: 90 },
+  'Petit haut-parleur': { cible: -10.5, graves: -3, boue: 1, presence: 2.5, air: 1, colle: 65, chaleur: 35, large: 80 },
+};
+export const RAYONS_MASTERS = {
+  'Propre': ['Équilibré', 'Doux', 'Transparent', 'Streaming', 'Clair', 'Brillant', 'Large', 'Cinéma'],
+  'Puissant': ['Fort', 'Punch', 'Club', 'Grosses basses', 'Radio', 'Petit haut-parleur'],
+  'Couleur': ['Chaud', 'Sombre', 'Saturé', 'Vinyle', 'Cassette'],
 };
 const db = v => 10 ** (v / 20);
 export function creerMaitre(c, sortie, reglages) {

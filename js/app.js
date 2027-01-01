@@ -4,7 +4,8 @@ import * as stockage from './stockage.js';
 import * as micro from './micro.js';
 import { STYLES, NEUTRE, NOMS_LIEUX, effetsDe, pareils, regles, queue, creerTable } from './effets.js';
 import { RAYONS } from './presets.js';
-import { MASTERS, PLAT } from './maitre.js';
+import { MASTERS, PLAT, RAYONS_MASTERS } from './maitre.js';
+import { MIXAGES } from './mixages.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
 import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
 import { VRAIS, vraiSon, voixEnvers, garder } from './vraisSons.js';
@@ -421,10 +422,13 @@ async function ouvrir(id) {
   occupe = true;
   dire('Ouverture de ton projet…', 0);
   sons.clear();
-  const perdus = await chargerSons(p.pistes, p.tempo);
-  if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
-  p.texte ||= '';
-  await accorderTout(p);
+  let perdus;
+  try {
+    perdus = await chargerSons(p.pistes, p.tempo);
+    if (p.id === 'courant' && p.nom === 'Mon son') p.nom = ''; // projet d'avant les noms : on lui en trouve un
+    p.texte ||= '';
+    await accorderTout(p);
+  } catch (e) { console.warn(e); occupe = false; return dire('Ton projet n\'a pas pu s\'ouvrir. Réessaie.', 5000); }
   occupe = false; accueil = false;
   changerDeProjet(p);
   if (!p.nom) sauverVite();
@@ -443,13 +447,16 @@ async function demarrer(dernier) {
 }
 
 /* ---------- lecture ---------- */
+let blocages = 0;
+// Dernier recours : l'appli redémarre et rouvre le même projet.
+async function relancer() { if (aGarder() && !await sauverVite()) return; location.reload(); }
 async function lire() {
   if (occupe) return;
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
   const t = moteur.ou();
   try { const e = ecouteAvant && avantMix || projet; await moteur.jouer(e.pistes, sons, t >= duree() - .02 ? 0 : t, .06, e.maitre || null); }
-  catch { dire('Le son est bloqué. Appuie encore sur lecture.'); }
-  etatLecture();
+  catch (e) { console.warn(e); if (++blocages < 2) dire('Le son est bloqué. Appuie encore sur lecture.'); else dire('Le son reste bloqué par ton appareil.', 12000, ['Relancer', relancer]); etatLecture(); return; }
+  blocages = 0; etatLecture();
 }
 function pause() { moteur.arreter(); etatLecture(); }
 const basculer = () => (moteur.joue() ? pause() : lire());
@@ -1881,8 +1888,8 @@ function panneauJouer(piste) {
   if (piste || !presetsAmpli(r.instrument)?.[r.ampli] && r.ampli !== SANS) r.ampli = instrumentDe(r.instrument).ampli || '';
   // Les notes jouées passent par les mêmes effets que la piste.
   const effetsJeu = () => (piste ? { ...NEUTRE, ...piste.effets } : regles(presetsAmpli(r.instrument)?.[r.ampli] || {}, projet.tempo)), rack = { id: 'jeu', effets: null };
-  let table = null, sature = false;
-  const brancherAmpli = () => { const c = moteur.contexte(); if (!c) return; rack.effets = effetsJeu(); if (pareils(rack.effets, NEUTRE)) { table?.fermer(); table = null; } else if (table) table.regler(rack); else { table = creerTable(c, moteur.sortieDirecte(), () => 1); table.ajouter(rack); } };
+  let table = null, sature = false, moteurDe = null;
+  const brancherAmpli = () => { const c = moteur.contexte(); if (!c) return; if (c !== moteurDe) { table = null; moteurDe = c; } rack.effets = effetsJeu(); if (pareils(rack.effets, NEUTRE)) { table?.fermer(); table = null; } else if (table) table.regler(rack); else { table = creerTable(c, moteur.sortieDirecte(), () => 1); table.ajouter(rack); } };
   const monterAmpli = () => {
     lesAmplis.textContent = ''; const l = presetsAmpli(r.instrument); sature = ['crunch', 'lourd'].includes(effetsJeu().ampli); brancherAmpli(); if (!l || piste) return;
     puces(lesAmplis, [...Object.keys(l), SANS], r.ampli, n => { r.ampli = n; const avant = sature; sature = ['crunch', 'lourd'].includes(effetsJeu().ampli); brancherAmpli(); if (avant !== sature && r.mode === 'accords') dessiner(); }).setAttribute('aria-label', 'Ampli');
@@ -1897,7 +1904,7 @@ function panneauJouer(piste) {
   const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
   const cle = () => (projet.cle && projet.cle.gamme !== 'toutes' ? projet.cle : { note: 9, gamme: 'mineur' });
   const appuyer = (id, notes, b) => {
-    relacher(id); const i = instrumentDe(r.instrument); if (i.seul) { for (const k of [...tenues.keys()]) relacher(k, true); notes = notes.slice(0, 1); }
+    if (moteurDe !== moteur.contexte()) brancherAmpli(); relacher(id); const i = instrumentDe(r.instrument); if (i.seul) { for (const k of [...tenues.keys()]) relacher(k, true); notes = notes.slice(0, 1); }
     const t = jeu?.pret ? moteur.ou() : null, tot = jeu?.pret ? moteur.avantDepart() : 0;
     const l = notes.map((m, k) => ({ lacher: sonner(r.instrument, m, volume(), table?.entree('jeu'), i.corde ? k * GRATTE : 0), ecrite: t !== null && tot < .15 ? jeu.notes[jeu.notes.push([m, t, null]) - 1] : null })); // un peu en avance sur le premier temps : compté dessus
     tenues.set(id, { l, b }); b?.classList.add('jouee');
@@ -2089,6 +2096,7 @@ async function poserSon(nom, faire, t, pour) {
 
 /* ---------- mixage ---------- */
 let avantMix = null, ecouteAvant = false; // l'état d'avant le mixage, pour comparer à volume égal
+let rayonMix = '', rayonFin = '';
 function panneauMixage(fait) {
   if (occupe) return;
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
@@ -2101,21 +2109,33 @@ function panneauMixage(fait) {
     [...ab.children].forEach((b, i) => { b.onclick = () => { ecouteAvant = i === 0; montrer(); if (moteur.joue()) moteur.arreter(); lire(); }; }); montrer();
     texte(corps, 'Comparé au même volume, pour que ton oreille juge le son et pas la puissance.').className = 'aide';
   }
-  bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => duo?.demander(projet.pistes.map(p => p.id)) || travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
-    const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), style: m?.style || 'Équilibré', avance, arret });
+  const mixerEn = type => duo?.demander(projet.pistes.map(p => p.id)) || travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
+    const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), type, style: type === m?.mix || (m && !m.mix) ? m.style : null, tempo: projet.tempo, avance, arret });
     if (!r) return null;
     const L = await mesurer(ancien.pistes, sons, duree(), ancien.maitre || null), g = MASTERS[r.maitre.style].cible - L;
     if (arret.oui) return null;
     return () => { avantMix = { pistes: ancien.pistes, maitre: { ...PLAT, ...ancien.maitre, gain: (ancien.maitre?.gain || 0) + (Number.isFinite(g) ? Math.min(18, Math.max(-18, g)) : 0) } }; projet.pistes = r.pistes; projet.maitre = r.maitre; return r.fait; };
-  }));
+  });
+  const actuel = m?.mix || 'Équilibré'; bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => mixerEn(actuel));
+  const contient = (rayons, nom) => Object.keys(rayons).find(k => (Array.isArray(rayons[k]) ? rayons[k] : Object.keys(rayons[k])).includes(nom));
+  const tm = document.createElement('h3'); tm.textContent = 'Type de mixage'; corps.append(tm);
+  const ou = document.createElement('div'), types = document.createElement('div'); types.className = 'styles types'; corps.append(ou, types);
+  const montrerTypes = k => {
+    rayonMix = k; types.textContent = '';
+    for (const [nom, t] of Object.entries(MIXAGES[k])) { const b = document.createElement('button'); b.innerHTML = `<b>${nom.replace('&', '&amp;')}</b><small>${t.dit}</small>`; b.setAttribute('aria-pressed', !!m && nom === m.mix); b.onclick = () => mixerEn(nom); types.append(b); }
+  };
+  if (!MIXAGES[rayonMix] || fait) rayonMix = contient(MIXAGES, actuel) || 'Simple';
+  puces(ou, Object.keys(MIXAGES), rayonMix, montrerTypes).setAttribute('aria-label', 'Rayons de mixage'); montrerTypes(rayonMix);
   const t = document.createElement('h3'); t.textContent = 'Finition'; corps.append(t);
-  const grille = document.createElement('div'); grille.className = 'styles'; corps.append(grille);
-  for (const nom of ['Aucune', ...Object.keys(MASTERS)]) {
+  const ouF = document.createElement('div'), grille = document.createElement('div'); grille.className = 'styles finitions'; corps.append(ouF, grille);
+  const montrerFinitions = k => { rayonFin = k; grille.textContent = ''; for (const nom of ['Aucune', ...RAYONS_MASTERS[k]]) {
     const b = document.createElement('button'); b.textContent = nom; b.setAttribute('aria-pressed', nom === (m?.style || 'Aucune'));
-    b.onclick = () => nom === (projet.maitre?.style || 'Aucune') ? 0 : nom === 'Aucune' ? appliquerMix(() => { delete projet.maitre; }) : travailler(corps, 'Je règle le son…', async (_, arret) => { const r = await reglerFinal(projet.pistes, sons, duree(), nom); return arret.oui ? null : () => { projet.maitre = r; }; });
+    b.onclick = () => nom === (projet.maitre?.style || 'Aucune') ? 0 : nom === 'Aucune' ? appliquerMix(() => { delete projet.maitre; }) : travailler(corps, 'Je règle le son…', async (_, arret) => { const r = { ...await reglerFinal(projet.pistes, sons, duree(), nom), ...(m?.mix ? { mix: m.mix } : {}) }; return arret.oui ? null : () => { projet.maitre = r; }; });
     grille.append(b);
-  }
-  texte(corps, m ? `Volume visé : ${String(MASTERS[m.style]?.cible).replace('-', '−')} LUFS. ${m.style === 'Fort' ? 'Très fort : les plateformes d\'écoute le baisseront.' : 'Un bon niveau pour partager ton morceau.'}` : 'La finition agit sur tout le morceau, à l\'écoute et à l\'export. Tu peux tout annuler avec la flèche.').className = 'aide';
+  } };
+  if (!RAYONS_MASTERS[rayonFin] || m) rayonFin = contient(RAYONS_MASTERS, m?.style) || 'Propre';
+  puces(ouF, Object.keys(RAYONS_MASTERS), rayonFin, montrerFinitions).setAttribute('aria-label', 'Rayons de finition'); montrerFinitions(rayonFin);
+  texte(corps, m ? `Volume visé : ${String(MASTERS[m.style]?.cible).replace('-', '−')} LUFS. ${MASTERS[m.style]?.cible > -10 ? 'Très fort : les plateformes d\'écoute le baisseront.' : 'Un bon niveau pour partager ton morceau.'}` : 'La finition agit sur tout le morceau, à l\'écoute et à l\'export. Tu peux tout annuler avec la flèche.').className = 'aide';
 }
 function appliquerMix(changer) {
   const j = moteur.joue(), t = moteur.ou(); moteur.arreter(); moteur.allerA(t); const fait = changer(); valider(); afficher(); panneauMixage(fait || undefined); if (j) lire();

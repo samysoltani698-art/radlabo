@@ -160,6 +160,8 @@ export function creerCommunaute({ page, dire, ouvrirPanneau, fermer, bouton, tex
     debloquer(); encours = { p, liste: liste_, essai: 0 }; audio.src = lien; audio.play().catch(rate); marquer();
   }
   function rate(e) { if (e.name !== 'AbortError') { console.warn(e); if (e.name === 'NotAllowedError') dire('Touche encore une fois pour écouter.'); } }
+  // Après une longue absence, l'ancienne écoute est périmée : on repart de zéro au prochain appui.
+  let parti = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) parti = Date.now(); else if (encours && audio.paused && Date.now() - parti > 300000) { encours = null; audio.removeAttribute('src'); audio.load(); marquer(); } });
   audio.onplay = audio.onpause = () => marquer();
   audio.ontimeupdate = () => marquer();
   audio.onended = () => { const e = encours; if (!e) return; const n = e.liste[e.liste.findIndex(x => x.id === e.p.id) + 1]; encours = null; marquer(); if (n?.fichier) { jouer(n, e.liste); document.querySelector(`[data-pub="${n.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } };

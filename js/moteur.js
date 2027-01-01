@@ -34,11 +34,49 @@ export function contexte() {
   tampon = new Uint8Array(analyse.fftSize);
   const l = limiteur(ac);
   sortie.connect(l.entree); l.sortie.connect(analyse).connect(ac.destination);
+  const c = ac; repere = null; figes = 0;
+  c.addEventListener('statechange', () => { if (c !== ac) return; if (c.state === 'running') dejaEveille = true; else if (enLecture) interrompu?.(); });
   return ac;
 }
 
-// À appeler directement dans un geste de l'utilisateur (exigence des navigateurs).
-export const reveiller = () => { const c = contexte(); return c.state === 'running' ? Promise.resolve() : c.resume(); };
+/* ---------- réveil : après une longue pause, un iPhone peut rendre le moteur audio muet pour de bon ---------- */
+let douteux = false, dejaEveille = false, micros = 0, interrompu = null, repere = null, figes = 0, cacheLe = 0, reveil = null;
+export const LONGUE_ABSENCE = 15000;
+export const tenir = n => { micros += n; }; // un micro ouvert dépend de ce moteur : on ne le remplace pas
+const libre = () => !micros && !enLecture;
+const casse = () => douteux || (ac && (ac.state === 'interrupted' || ac.state === 'closed'));
+// Repart avec un moteur neuf. Les sons déjà chargés restent valables.
+function renouveler() {
+  const vieux = ac; arreter(); try { apart?.stop(); } catch {} apart = null;
+  ac = null; douteux = false; contexte();
+  if (vieux) setTimeout(() => vieux.close().catch(() => {}), 3000); // pas tout de suite : fermer l'ancien peut couper le son du neuf sur iPhone
+}
+const demarre = c => { let m; return Promise.race([c.resume().then(() => c.state === 'running', () => false), new Promise(ok => { m = setTimeout(ok, 1000, false); })]).finally(() => clearTimeout(m)); };
+// À appeler directement dans un geste de l'utilisateur (exigence des navigateurs). Échoue vite plutôt que d'attendre sans fin.
+export function reveiller() {
+  if (ac && libre() && casse()) { renouveler(); reveil = null; }
+  const c = contexte();
+  if (c.state === 'running') return Promise.resolve();
+  if (reveil) { c.resume().catch(() => {}); return reveil; }
+  const moi = reveil = (async () => {
+    if (await demarre(c) || ac.state === 'running') return;
+    if (c === ac && libre() && dejaEveille) { renouveler(); if (await demarre(ac)) return; }
+    if (ac.state === 'running') return;
+    if (dejaEveille) douteux = true; // le prochain appui repartira d'un moteur neuf
+    throw new Error('son bloqué');
+  })().finally(() => { if (reveil === moi) reveil = null; });
+  return moi;
+}
+// Un moteur qui se dit en marche mais dont l'horloge n'avance plus est mort.
+setInterval(() => {
+  if (!ac || document.hidden || ac.state !== 'running') { repere = null; figes = 0; return; }
+  const fige = repere === ac.currentTime; repere = ac.currentTime; figes = fige ? figes + 1 : 0;
+  if (figes >= 3 && !micros) { douteux = true; figes = 0; if (enLecture) interrompu?.(); }
+}, 1000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) cacheLe = Date.now(); else if (cacheLe && Date.now() - cacheLe > LONGUE_ABSENCE && ac && libre()) douteux = true; });
+addEventListener('pageshow', e => { if (e.persisted && libre()) douteux = true; });
+// Au premier appui après un souci, on répare avant même que le bouton touché ne réagisse.
+for (const e of ['pointerdown', 'touchend', 'click']) addEventListener(e, () => { if (ac && dejaEveille && (casse() || ac.state !== 'running')) reveiller().catch(() => {}); }, { capture: true, passive: true });
 
 // Lit la durée sans décoder tout le fichier ; renvoie null si elle est inconnue.
 export function dureeFichier(blob) {
@@ -250,5 +288,5 @@ export function niveau() {
 
 // Prévient quand le téléphone coupe le son (appel, autre application…).
 export function surInterruption(f) {
-  contexte().addEventListener('statechange', () => { if (enLecture && ac.state !== 'running') f(); });
+  interrompu = f; contexte();
 }

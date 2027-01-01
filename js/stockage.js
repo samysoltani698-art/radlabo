@@ -8,13 +8,27 @@ function ouvrir() {
       d.result.createObjectStore('projets', { keyPath: 'id' });
       d.result.createObjectStore('sons', { keyPath: 'id' });
     };
-    d.onsuccess = () => ok(d.result);
-    d.onerror = () => ko(d.error);
+    const m = setTimeout(() => ko(new DOMException('ouverture sans réponse', 'TimeoutError')), 5000);
+    d.onsuccess = () => { clearTimeout(m); const db = d.result; db.onclose = oublier; db.onversionchange = () => { db.close(); oublier(); }; ok(db); };
+    d.onerror = () => { clearTimeout(m); ko(d.error); };
   });
   return base;
 }
 
-async function operation(magasin, mode, action) {
+const oublier = () => { base = undefined; };
+// Après une longue pause, un iPhone peut couper l'accès à la sauvegarde sans prévenir : on repart d'un accès neuf.
+let cacheLe = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cacheLe = Date.now(); return; }
+  if (base && cacheLe && Date.now() - cacheLe > 15000) { base.then(db => db.close(), () => {}); oublier(); }
+});
+const PERDU = ['InvalidStateError', 'UnknownError', 'TimeoutError', 'AbortError'];
+async function operation(...a) {
+  try { return await tenter(...a); }
+  catch (e) { if (!PERDU.includes(e?.name)) { oublierSiRate(); throw e; } console.info('sauvegarde rouverte', e.name); oublier(); return tenter(...a); }
+}
+const oublierSiRate = () => base?.catch(oublier);
+async function tenter(magasin, mode, action) {
   const db = await ouvrir();
   return new Promise((ok, ko) => {
     const t = db.transaction(magasin, mode);

@@ -1,6 +1,6 @@
 // Micro : capture calée sur l'horloge audio, mesure du retard, fichiers WAV.
 import { prefs } from './preferences.js';
-import { contexte, reveiller, session, sortieDirecte } from './moteur.js';
+import { contexte, reveiller, session, sortieDirecte, tenir } from './moteur.js';
 
 const attendre = s => new Promise(ok => setTimeout(ok, s * 1000)), aTemps = p => Promise.race([p, attendre(1)]);
 const modules = new WeakMap(), directs = new WeakMap();
@@ -17,13 +17,13 @@ export const bluetooth = async () => (await micros()).some(m => BLUETOOTH.test(m
 // Renvoie { debut (s), blocs, taux, surBloc, surPerte, fermer }.
 export async function ouvrirMicro(arret = {}) { // arret.oui : on a annulé, inutile d'attendre
   session('play-and-record');
-  let flux; const choisi = prefs.micro && (await micros()).find(m => m.nom === prefs.micro)?.id;
+  let flux, tenu = false; const lacherMoteur = () => { if (tenu) { tenu = false; tenir(-1); } }; const choisi = prefs.micro && (await micros()).find(m => m.nom === prefs.micro)?.id;
   // Sans les traitements « appel téléphonique », qui abîment le chant.
   const demander = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, ...(choisi ? { deviceId: { ideal: choisi } } : {}) } });
   try {
     flux = await demander();
     await reveiller();
-    const ac = contexte();
+    const ac = contexte(); tenu = true; tenir(1);
     if (!modules.has(ac)) modules.set(ac, ac.audioWorklet.addModule(new URL('./capture.worklet.js', import.meta.url)));
     await modules.get(ac);
     let source = ac.createMediaStreamSource(flux);
@@ -52,7 +52,7 @@ export async function ouvrirMicro(arret = {}) { // arret.oui : on a annulé, inu
       try {
         lacher(); await attendre(.12); if (!ouvert) return;
         const neuf = await demander(); if (!ouvert) return neuf.getTracks().forEach(t => t.stop());
-        flux = neuf; await aTemps(reveiller()); source = ac.createMediaStreamSource(flux); source.connect(noeud); if (direct) source.connect(direct); surveiller();
+        flux = neuf; await aTemps(reveiller().catch(() => {})); source = ac.createMediaStreamSource(flux); source.connect(noeud); if (direct) source.connect(direct); surveiller();
       } finally { enReprise = false; }
     };
     surveiller();
@@ -75,7 +75,7 @@ export async function ouvrirMicro(arret = {}) { // arret.oui : on a annulé, inu
       if (!ouvert) return;
       micro.taire();
       ouvert = false;
-      lacher(); noeud.disconnect(); noeud.port.onmessage = null;
+      lacher(); noeud.disconnect(); noeud.port.onmessage = null; lacherMoteur();
       session('playback');
     };
     // Au premier démarrage, un iPhone peut ouvrir le micro sans livrer de son : on attend d'en recevoir, sinon on le rouvre.
@@ -87,7 +87,7 @@ export async function ouvrirMicro(arret = {}) { // arret.oui : on a annulé, inu
     micro.pret = true;
     return micro;
   } catch (e) {
-    flux?.getTracks().forEach(t => t.stop());
+    lacherMoteur(); flux?.getTracks().forEach(t => t.stop());
     session('playback');
     throw e;
   }
