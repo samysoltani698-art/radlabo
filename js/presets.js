@@ -1,6 +1,7 @@
 // Catalogue de presets. temps / tempsH : durées en temps musicaux, calées sur le tempo du projet. accord : niveau d'autotune.
 // Les « façon … » sont des réglages originaux, inspirés de guides publics. Aucun lien avec les artistes.
 import { NIVEAUX } from './presets-niveaux.js';
+import { ECARTS } from './artistes-ecarts.js';
 import { PRESETS_GUITARE, PRESETS_BASSE } from './amplis.js';
 import { RAYONS_ARTISTES, PLUS_RAP_US, PLUS_RAP_FR, PLUS_CHANT } from './artistes.js';
 const V = { coupeBas: 110, compression: 50, siffle: 30 }; // la base d'une voix propre
@@ -122,4 +123,7 @@ for (const n of ['Rap US', 'Rap FR', 'Chant']) TOUS[n].artistes = true;
 export const RAYONS = {};
 for (const n of ['Amplis guitare', 'Amplis basse', 'Rap FR', 'FR underground', 'Rap US', 'K-pop groupes', 'K-pop solo et K-R&B', 'K-pop techniques', 'Afrique', 'Asie', 'Royaume-Uni', 'Latino et caraïbes', 'Chant', 'Rap propre']) RAYONS[n] = TOUS[n] || RAYONS_ARTISTES[n];
 Object.assign(RAYONS, { ...TOUS, ...RAYONS });
+// Deux artistes ne doivent pas sonner pareil : outils/ecarts.mjs éloigne ceux qui se ressemblent trop.
+export const avantEcarts = structuredClone(RAYONS);
+for (const [cle, plus] of Object.entries(ECARTS)) { const i = cle.indexOf('/'), s = RAYONS[cle.slice(0, i)]?.presets[cle.slice(i + 1)]; if (s) Object.assign(s, plus); }
 for (const [rayon, r] of Object.entries(RAYONS)) for (const [nom, s] of Object.entries(r.presets)) { const n = (s.niveau || 0) + (NIVEAUX[rayon + '/' + nom] || 0); if (n) s.niveau = n; }
