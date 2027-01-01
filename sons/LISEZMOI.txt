@@ -1,0 +1,4 @@
+De vrais enregistrements, tous dans le domaine public (Creative Commons Zero, CC0 1.0).
+- Cymbales, caisse claire, grosse caisse, timbales, gong, carillons : Versilian Community Sample Library (VCSL), github.com/sgossner/VCSL
+- Souffles, boums, porte, platine vinyle, petite cymbale : sons de freesound.org rassemblés par Sonic Pi, github.com/sonic-pi-net/sonic-pi/tree/main/etc/samples (liste des auteurs dans son README)
+Découpés, parfois retournés ou montés en puissance, puis mis au même volume par outils/bruits.py.

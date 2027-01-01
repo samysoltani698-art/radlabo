@@ -17,6 +17,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/nettoyage.js` : nettoyer la voix (souffle, claquements) ; `js/visite.js` : visite guidée
 - `js/echantillons.js` : « Mes sons » (découpe, note, hauteur) ; `js/mesSons.js` : leurs écrans
 - `js/compo.js` : prod composée (canaux, motifs, plan) et son calcul ; `js/atelier.js` : l'écran Atelier
+- `js/vraisSons.js`, `sons/`, `outils/bruits.py` : vrais bruitages enregistrés (domaine public, sources dans `sons/LISEZMOI.txt`)
 - `js/amplis.js` : amplis de guitare et de basse, leurs presets, préparation d'une vraie guitare enregistrée
 - `js/idees.js` : générateur d'idées (accords, basse, mélodie) ; `js/pile.js` : boucles jouées ensemble, bien calées
 - `js/bruitages.js` : bruitages fabriqués par calcul

@@ -7,6 +7,7 @@ import { RAYONS } from './presets.js';
 import { MASTERS, PLAT } from './maitre.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
 import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
+import { VRAIS, vraiSon, voixEnvers, garder } from './vraisSons.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
 import { creerArchive, lireArchive } from './archive.js';
@@ -922,7 +923,7 @@ function copier(p, morceaux) {
   if (occupe || !morceaux.length) return;
   const d0 = Math.min(...morceaux.map(m => m.debut)), long = Math.max(...morceaux.map(m => m.debut + m.duree)) - d0, debut = d0 - (p.ajust || 0);
   // « suite » : si on colle sans toucher ailleurs, la copie se place juste après l'original.
-  const k = copie = { piste: structuredClone({ ...p, morceaux: [] }), morceaux: morceaux.map(m => ({ ...m, debut: m.debut - d0 })), long, debut, projet: projet.id, vu: moteur.ou(), suite: debut + long };
+  const k = copie = { piste: structuredClone({ ...p, morceaux: [] }), morceaux: morceaux.map(({ annonce, ...m }) => ({ ...m, debut: m.debut - d0 })), long, debut, projet: projet.id, vu: moteur.ou(), suite: debut + long };
   etatEdition(); dire('Copié. Touche l\'endroit où le mettre, puis Coller.', 4000);
   souffler().then(() => { if (k.projet === projet.id && !occupe && !prise) k.g ??= grille(); });
 }
@@ -1011,8 +1012,6 @@ $('placer-non').onclick = () => { finPose(); annuler(); };
 /* ---------- transitions ---------- */
 const DEBUTS = [['Aucun'], ['Fondu', undefined, 1], ['Filtre', 'filtre', 2]], FINS = [['Aucun'], ['Fondu', undefined, 1.5], ['Filtre', 'filtre', 2], ['Écho', 'echo', .6], ['Arrêt de bande', 'bande', .8]];
 const MELANGES = [['Non', 0], ['Court', .06], ['Moyen', .25], ['Long', .8]];
-// Un bruitage autour du début du morceau : 1 = il finit pile dessus, rien = il part avec lui.
-const PASSAGES = [['Montée', 'Montées', 'Montée blanche', 1], ['Roulement', 'Montées', 'Roulement de caisse', 1], ['Aspiration', 'Montées', 'Aspiration', 1], ['Souffle', 'Passages', 'Souffle rapide', .6], ['Impact', 'Impacts', 'Impact cinéma'], ['Boum', 'Impacts', 'Boum'], ['Descente', 'Passages', 'Descente']];
 function panneauFondu(id) {
   const c = timeline.trouver(projet.pistes, id); if (!c || occupe || prise) return;
   if (duo && !duo.permis(c.p.id)) return duo.demander([c.p.id]);
@@ -1040,10 +1039,24 @@ function panneauFondu(id) {
   bord('Début du morceau', DEBUTS, 'entree', 'styleE', debut);
   bord('Fin du morceau', FINS, 'sortie', 'styleS', fin);
   if (!c.p.bruit) {
-    titre('Annoncer ce morceau'); texte(corps, 'Un son qui amène le début, calé pile dessus.');
-    const r = document.createElement('div'); r.className = 'puces'; corps.append(r);
-    for (const [nom, rayon, bruit, vers] of PASSAGES) { const b = document.createElement('button'); b.textContent = nom; b.onclick = async () => { const o = ici(); if (!o || occupe) return; const t = o.m.debut - (o.p.ajust || 0); pause(); if (await poserBruit(rayon, bruit, t, vers)) { moteur.allerA(Math.max(0, t - 3)); lire(); dire(`${nom} ajouté sur sa piste.`, 3000, ['Annuler', () => { pause(); annuler(); }]); } }; r.append(b); }
+    titre('Annoncer ce morceau'); texte(corps, 'De vrais sons, calés pile sur le début. Le nouveau remplace l\'ancien.'); garder();
+    const zone = document.createElement('div'); zone.className = 'annonces'; corps.append(zone);
+    const choisir = async (nom, faire) => {
+      const o = ici(); if (!o || occupe) return; const t = o.m.debut - (o.p.ajust || 0), marquer = () => { const a = annonceDe(id, t); for (const b of zone.querySelectorAll('button')) b.setAttribute('aria-pressed', a ? b.textContent === a.m.annonce?.nom : b.textContent === 'Aucun'); }; pause();
+      if (!faire) { if (retirerAnnonces(id, t)) apresMontage(); marquer(); return; }
+      if (await poserSon(nom, () => faire(o), t, id)) { marquer(); moteur.allerA(Math.max(0, t - 3.5)); lire(); dire(`${nom} ajouté.`, 3000, ['Annuler', () => { pause(); annuler(); marquer(); }]); }
+    };
+    const t0 = c.m.debut - (c.p.ajust || 0), deja = annonceDe(id, t0), rangs = [['', { 'Aucun': null, ...(chante(c.p) ? { 'Ta voix à l\'envers': o => voixEnvers(sons.get(o.m.son).tampon, o.m.decalage, o.m.duree) } : {}) }], ...Object.entries(VRAIS).map(([r, l]) => [r, Object.fromEntries(Object.keys(l).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]))])];
+    for (const [r, l] of rangs) { if (r) { const h = document.createElement('h4'); h.textContent = { 'Montées': 'Ça monte', 'Passages': 'Ça passe', 'Impacts': 'Ça tape' }[r]; zone.append(h); } puces(zone, Object.keys(l), deja ? deja.m.annonce?.nom : 'Aucun', n => choisir(n, l[n])); }
   }
+}
+// Les sons déjà posés pour annoncer un morceau. Ceux des anciennes versions n'ont pas d'étiquette : on les reconnaît à leur place exacte.
+const pres = (a, b) => Math.abs(a - b) < .02;
+const annoncesDe = (id, t) => projet.pistes.filter(p => p.bruit).flatMap(p => p.morceaux.filter(m => (m.annonce ? m.annonce.id === id : pres(m.debut, t) || pres(m.debut + m.duree, t) || (pres(m.duree, .6) && pres(m.debut + .36, t)))).map(m => ({ p, m })));
+const annonceDe = (id, t) => annoncesDe(id, t)[0];
+function retirerAnnonces(id, t) { // renvoie vrai si quelque chose a été enlevé
+  const l = annoncesDe(id, t).filter(({ p }) => duo?.permis(p.id) ?? true); for (const { p, m } of l) p.morceaux = p.morceaux.filter(x => x !== m);
+  if (l.length) projet.pistes = projet.pistes.filter(p => p.morceaux.length || !l.some(x => x.p === p)); return l.length > 0;
 }
 // Enlève le côté brut des coupes, sur les voix et les prods, sans toucher aux réglages déjà faits.
 function adoucirTout() {
@@ -2030,38 +2043,45 @@ $('boucles').onclick = $('mes-boucles').onclick = () => panneauBoucles(); $('ide
 
 /* ---------- bruitages ---------- */
 let rayonBruit = 'Montées';
+// Les vrais enregistrements d'abord, puis les sons électroniques fabriqués par calcul.
+const RAYONS_BRUITS = [...Object.keys(VRAIS), ...Object.keys(BRUITS).filter(r => !VRAIS[r]), 'Électroniques'], REMPLACES = Object.keys(BRUITS).filter(r => VRAIS[r]);
+const bruitsDe = r => (VRAIS[r] ? Object.keys(VRAIS[r]).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]) : (r === 'Électroniques' ? REMPLACES : [r]).flatMap(q => Object.keys(BRUITS[q]).map(n => [n, async () => ({ tampon: enTampon(fabriquerBruit(q, n), 44100), repere: 0 })])));
 function panneauBruits() {
   if (occupe) return;
-  const corps = ouvrirPanneau('Bruitages'); moteur.reveiller().catch(() => {});
+  const corps = ouvrirPanneau('Bruitages'); moteur.reveiller().catch(() => {}); garder();
   $('ecouter').hidden = !duree();
   texte(corps, `Touche pour écouter. <b>+</b> le pose à ${horloge(moteur.ou())}, là où est la tête de lecture.`);
-  puces(corps, Object.keys(BRUITS), rayonBruit, n => { rayonBruit = n; remplir(); });
+  puces(corps, RAYONS_BRUITS, rayonBruit, n => { rayonBruit = n; remplir(); });
   const liste = document.createElement('div'); corps.append(liste);
   const remplir = () => {
     liste.textContent = '';
-    for (const nom of Object.keys(BRUITS[rayonBruit])) {
-      const rayon = rayonBruit, d = document.createElement('div'); d.className = 'projet bruit'; d.innerHTML = '<button class="ouvrir"><svg><use href="#i-play"/></svg><b></b></button><button class="plus"><svg><use href="#i-plus"/></svg></button>';
+    for (const [nom, faire] of bruitsDe(rayonBruit)) {
+      const d = document.createElement('div'); d.className = 'projet bruit'; d.innerHTML = '<button class="ouvrir"><svg><use href="#i-play"/></svg><b></b></button><button class="plus"><svg><use href="#i-plus"/></svg></button>';
       d.querySelector('b').textContent = nom; d.querySelector('.ouvrir').setAttribute('aria-label', 'Écouter ' + nom); d.querySelector('.plus').setAttribute('aria-label', 'Ajouter ' + nom);
-      d.querySelector('.ouvrir').onclick = () => { if (moteur.joue()) pause(); moteur.reveiller().then(() => moteur.jouerApart(enTampon(fabriquerBruit(rayon, nom), 44100))).catch(() => {}); };
-      d.querySelector('.plus').onclick = () => poserBruit(rayon, nom);
+      d.querySelector('.ouvrir').onclick = async () => { if (moteur.joue()) pause(); try { await moteur.reveiller(); const s = await faire(); if ($('panneau').open) moteur.jouerApart(s.tampon); } catch { dire(SON_ABSENT); } };
+      d.querySelector('.plus').onclick = () => poserSon(nom, faire);
       liste.append(d);
     }
   };
   remplir();
 }
-// t : l'instant visé ; part : où il tombe dans le bruitage (0 = au début, 1 = à la fin).
-async function poserBruit(rayon, nom, t = moteur.ou(), part = 0) {
-  if (occupe) return;
-  const d = fabriquerBruit(rayon, nom), total = d.length / 44100, debut = Math.max(0, t - total * part), decalage = Math.max(0, total * part - t), long = total - decalage, libre = p => p.bruit && (duo?.permis(p.id) ?? true) && !p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
-  let p = projet.pistes.find(libre);
-  if (!p && projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
-  occupe = true;
+const SON_ABSENT = 'Ce son n\'est pas encore sur ton téléphone. Connecte-toi à Internet une fois.';
+// faire : fabrique le son. t : l'instant où tombe son repère. pour : le morceau qu'il annonce, sinon il commence à la tête de lecture.
+async function poserSon(nom, faire, t, pour) {
+  if (occupe) return; occupe = true;
   try {
-    const idSon = nouvelId(), tampon = enTampon(d, 44100); let garde = true;
-    try { await stockage.ecrire('sons', { id: idSon, type: 'audio/wav', octets: enWav(d) }); } catch { garde = false; }
-    sons.set(idSon, { tampon, pics: moteur.calculerPics(tampon) });
+    const pr = projet; let s; try { s = await faire(); } catch (e) { console.warn(e); return dire(nom.startsWith('Ta voix') ? 'Ta voix est trop faible ici pour cet effet.' : SON_ABSENT); } if (pr !== projet) return;
+    const repere = pour ? s.repere : 0, vise = t ?? moteur.ou(), debut = Math.max(0, vise - repere), decalage = Math.max(0, repere - vise), long = s.tampon.duration - decalage;
+    const avant = JSON.stringify(projet.pistes), gene = p => !p.bruit || !(duo?.permis(p.id) ?? true) || p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
+    if (pour) { const l = annoncesDe(pour, vise); for (const { p, m } of l) if (duo?.permis(p.id) ?? true) p.morceaux = p.morceaux.filter(x => x !== m); }
+    let p = projet.pistes.find(p => !gene(p)); projet.pistes = projet.pistes.filter(x => x === p || !x.bruit || x.morceaux.length);
+    if (!p && projet.pistes.length >= PISTES_MAX) { projet.pistes = JSON.parse(avant); return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`); }
+    const idSon = nouvelId(); let garde = true;
+    const octets = s.octets ? s.octets.slice(0) : enWav(s.tampon.numberOfChannels > 1 ? s.tampon.getChannelData(0).map((v, i) => (v + s.tampon.getChannelData(1)[i]) / 2) : s.tampon.getChannelData(0), s.tampon.sampleRate);
+    try { await stockage.ecrire('sons', { id: idSon, type: s.octets ? 'audio/mpeg' : 'audio/wav', octets }); } catch { garde = false; }
+    sons.set(idSon, { tampon: s.tampon, pics: moteur.calculerPics(s.tampon) });
     if (!p) projet.pistes.push(p = { id: nouvelId(), genre: 'prod', bruit: true, nom: 'FX', volume: .6, muet: false, morceaux: [] });
-    p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage, duree: long }); p.morceaux.sort((a, b) => a.debut - b.debut);
+    p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage, duree: long, ...(pour ? { annonce: { id: pour, nom } } : {}) }); p.morceaux.sort((a, b) => a.debut - b.debut);
     occupe = false; apresMontage(); dire(garde ? `${nom} posé à ${horloge(debut)}.` : 'Ajouté, mais pas sauvegardé : ton appareil manque de place.', garde ? 2500 : 6000); return true;
   } finally { occupe = false; }
 }

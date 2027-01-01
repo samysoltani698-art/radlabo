@@ -8,7 +8,7 @@ import { join, extname } from 'node:path';
 export const { chromium } = createRequire(import.meta.url)('playwright');
 const racine = new URL('..', import.meta.url).pathname, d = await mkdtemp(join(tmpdir(), 'radlabo-'));
 export const vues = process.env.CAPTURES || d;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg' };
 export const etat = { swModifie: false, communaute: null }; // communaute : { url, cle } du faux serveur
 export const serveur = createServer(async (q, r) => {
   try {
