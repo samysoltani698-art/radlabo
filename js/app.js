@@ -6,6 +6,7 @@ import * as micro from './micro.js';
 import { STYLES, NEUTRE, NOMS_LIEUX, effetsDe, pareils, regles, queue, creerTable } from './effets.js';
 import { RAYONS } from './presets.js';
 import { MASTERS, PLAT, RAYONS_MASTERS } from './maitre.js';
+import { ENVIES } from './pupitre.js';
 import { MIXAGES } from './mixages.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
 import { creerInge } from './ingePanneau.js';
@@ -2158,7 +2159,7 @@ function panneauMixage(fait) {
   const corps = ouvrirPanneau('Mixage'), m = projet.maitre; $('ecouter').hidden = false;
   bouton(corps, 'Ingé son : qu\'est-ce qui cloche ?', 'inge', inge.ouvrir);
   if (fait) { const l = document.createElement('ul'); l.className = 'fait'; for (const f of fait) { const x = document.createElement('li'); x.textContent = f; l.append(x); } corps.append(l); }
-  else if (!m) texte(corps, 'J\'écoute chaque piste, puis je règle les volumes, je nettoie la voix, je lui fais de la place dans la prod et je termine le son. Tes FX déjà choisis sont gardés.');
+  else if (!m) texte(corps, 'J\'écoute chaque piste, puis je fais ce que fait un ingénieur : je suis ta voix mot par mot, je lui ouvre une place dans la prod, je corrige les couleurs et je termine le son. Tes FX déjà choisis sont gardés.');
   if (avantMix && m) {
     const ab = document.createElement('div'); ab.className = 'onglets'; ab.innerHTML = '<button>Avant</button><button>Après</button>'; corps.append(ab);
     const montrer = () => [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', ecouteAvant === (i === 0)));
@@ -2167,14 +2168,25 @@ function panneauMixage(fait) {
   }
   const mixerEn = type => duo?.demander(projet.pistes.map(p => p.id)) || travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
     const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), type, style: type === m?.mix || (m && !m.mix) ? m.style : null, tempo: projet.tempo, avance, arret });
-    if (!r) return null;
+    if (!r) return null; if (m?.pro?.envie) r.maitre.pro.envie = m.pro.envie;
     const L = await mesurer(ancien.pistes, sons, duree(), ancien.maitre || null), g = MASTERS[r.maitre.style].cible - L;
     if (arret.oui) return null;
     return () => { avantMix = { pistes: ancien.pistes, maitre: { ...PLAT, ...ancien.maitre, gain: (ancien.maitre?.gain || 0) + (Number.isFinite(g) ? Math.min(18, Math.max(-18, g)) : 0) } }; projet.pistes = r.pistes; projet.maitre = r.maitre; return r.fait; };
   });
   const actuel = m?.mix || 'Équilibré'; bouton(corps, m ? 'Refaire le mixage' : 'Mixer pour moi', m ? '' : 'or', () => mixerEn(actuel));
+  const reprendre = () => lire(); // « lire » est aussi le nom d'un réglage plus bas
+  if (m?.pro) {
+    const h = document.createElement('h3'); h.textContent = 'À ton goût'; const g = document.createElement('div'); g.className = 'envies'; corps.append(h, g); const mots = { voix: ['Plus basse', 'Plus forte'], basses: ['Moins', 'Plus'], clarte: ['Plus doux', 'Plus clair'], espace: ['Plus sec', 'Plus grand'], largeur: ['Plus serré', 'Plus large'] };
+    for (const [cle, nom] of Object.entries(ENVIES)) {
+      const l = document.createElement('div'), lire = () => projet.maitre?.pro?.envie?.[cle] || 0; l.setAttribute('role', 'group'); l.setAttribute('aria-label', nom);
+      l.innerHTML = `<button aria-label="${nom} : ${mots[cle][0].toLowerCase()}">−</button><span><b>${nom}</b><small role="status"></small><i>${'<u></u>'.repeat(9)}</i></span><button aria-label="${nom} : ${mots[cle][1].toLowerCase()}">+</button>`;
+      const voir = () => { const v = lire(); l.querySelector('small').textContent = v ? `${mots[cle][v > 0 ? 1 : 0]}${Math.abs(v) > 1 ? ' ×' + Math.abs(v) : ''}` : 'Normal'; [...l.querySelectorAll('u')].forEach((u, i) => { u.className = i === 4 + v ? 'ici' : (i - 4) * v > 0 && Math.abs(i - 4) < Math.abs(v) ? 'plein' : ''; }); l.firstChild.disabled = v <= -4; l.lastChild.disabled = v >= 4; };
+      const changer = d => { const p = projet.maitre?.pro; if (!p) return; p.envie = { ...p.envie, [cle]: Math.max(-4, Math.min(4, lire() + d)) }; if (ecouteAvant) { ecouteAvant = false; corps.querySelectorAll('.onglets button').forEach((b, i) => b.setAttribute('aria-selected', i === 1)); if (moteur.joue()) { moteur.arreter(); reprendre(); } } else moteur.envies(p.envie); valider(); voir(); };
+      l.firstChild.onclick = () => changer(-1); l.lastChild.onclick = () => changer(1); voir(); g.append(l);
+    }
+  }
   const contient = (rayons, nom) => Object.keys(rayons).find(k => (Array.isArray(rayons[k]) ? rayons[k] : Object.keys(rayons[k])).includes(nom));
-  const tm = document.createElement('h3'); tm.textContent = 'Type de mixage'; corps.append(tm);
+  const tm = document.createElement('h3'); tm.textContent = 'Style de mixage'; corps.append(tm);
   const ou = document.createElement('div'), types = document.createElement('div'); types.className = 'styles types'; corps.append(ou, types);
   const montrerTypes = k => {
     rayonMix = k; types.textContent = '';
@@ -2182,11 +2194,11 @@ function panneauMixage(fait) {
   };
   if (!MIXAGES[rayonMix] || fait) rayonMix = contient(MIXAGES, actuel) || 'Simple';
   puces(ou, Object.keys(MIXAGES), rayonMix, montrerTypes).setAttribute('aria-label', 'Rayons de mixage'); montrerTypes(rayonMix);
-  const t = document.createElement('h3'); t.textContent = 'Finition'; corps.append(t);
+  const t = document.createElement('h3'); t.textContent = 'Son final'; corps.append(t);
   const ouF = document.createElement('div'), grille = document.createElement('div'); grille.className = 'styles finitions'; corps.append(ouF, grille);
   const montrerFinitions = k => { rayonFin = k; grille.textContent = ''; for (const nom of ['Aucune', ...RAYONS_MASTERS[k]]) {
     const b = document.createElement('button'); b.textContent = nom; b.setAttribute('aria-pressed', nom === (m?.style || 'Aucune'));
-    b.onclick = () => nom === (projet.maitre?.style || 'Aucune') ? 0 : nom === 'Aucune' ? appliquerMix(() => { delete projet.maitre; }) : travailler(corps, 'Je règle le son…', async (_, arret) => { const r = { ...await reglerFinal(projet.pistes, sons, duree(), nom), ...(m?.mix ? { mix: m.mix } : {}) }; return arret.oui ? null : () => { projet.maitre = r; }; });
+    b.onclick = () => nom === (projet.maitre?.style || 'Aucune') ? 0 : nom === 'Aucune' ? appliquerMix(() => { delete projet.maitre; }) : travailler(corps, 'Je règle le son…', async (_, arret) => { const r = { ...await reglerFinal(projet.pistes, sons, duree(), nom, m?.pro), ...(m?.mix ? { mix: m.mix } : {}) }; return arret.oui ? null : () => { projet.maitre = r; }; });
     grille.append(b);
   } };
   if (!RAYONS_MASTERS[rayonFin] || m) rayonFin = contient(RAYONS_MASTERS, m?.style) || 'Propre';

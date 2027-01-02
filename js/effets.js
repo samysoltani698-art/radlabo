@@ -153,10 +153,10 @@ const forme = e => [...MODULES.filter(([cle]) => e[cle]).map(([cle, , detail]) =
 
 // La « table de mixage » : sert à la lecture et à l'export.
 export function creerTable(c, sortie, gainDe, mesurer = false, pupitre = null) { // mesurer : un vumètre par piste, seulement à l'écoute
-  const retour = pupitre ? pupitre.retour : sortie;
+  const ambiance = pupitre ? pupitre.retour : sortie; // où vont la réverb et l'écho
   const reverbs = new Map(), pistes = new Map();
   const versReverb = lieu => { // les pistes d'un même lieu partagent la même pièce
-    if (!reverbs.has(lieu)) { const r = c.createConvolver(); r.buffer = salle(c, lieu); r.connect(retour); reverbs.set(lieu, r); }
+    if (!reverbs.has(lieu)) { const r = c.createConvolver(); r.buffer = salle(c, lieu); r.connect(ambiance); reverbs.set(lieu, r); }
     return reverbs.get(lieu);
   };
   // Une chaîne contient seulement les effets utilisés, pour ménager le téléphone.
@@ -179,8 +179,8 @@ export function creerTable(c, sortie, gainDe, mesurer = false, pupitre = null) {
     if (e.reverb) { const g = c.createGain(); g.gain.value = 0; fin.connect(g).connect(versReverb(e.lieu)); suivis.push(e => u.vers(g.gain, (e.reverb / 100) ** 1.4 * 1.6)); moteurs.push(g); }
     if (e.echo) {
       const g = c.createGain(), somme = c.createGain(), retour = c.createGain(), bas = u.filtre('lowpass', 3800), haut = u.filtre('highpass', 220), d = c.createDelay(1.1), ds = [d]; g.gain.value = 0;
-      fin.connect(g).connect(d); d.connect(bas).connect(haut).connect(e.pingpong ? somme : retour);
-      if (e.pingpong) { const d2 = c.createDelay(1.1); ds.push(d2); somme.connect(u.cote(-.85)).connect(retour); haut.connect(retour).connect(d2); const r2 = c.createGain(); d2.connect(u.cote(.85)).connect(retour); d2.connect(r2).connect(d); suivis.push(e => u.vers(r2.gain, e.retour / 100)); moteurs.push(r2); }
+      fin.connect(g).connect(d); d.connect(bas).connect(haut).connect(e.pingpong ? somme : ambiance);
+      if (e.pingpong) { const d2 = c.createDelay(1.1); ds.push(d2); somme.connect(u.cote(-.85)).connect(ambiance); haut.connect(retour).connect(d2); const r2 = c.createGain(); d2.connect(u.cote(.85)).connect(ambiance); d2.connect(r2).connect(d); suivis.push(e => u.vers(r2.gain, e.retour / 100)); moteurs.push(r2); }
       else haut.connect(retour).connect(d);
       moteurs.push(retour, haut, somme);
       suivis.push(e => { u.vers(g.gain, (e.echo / 100) ** 1.2 * .9); u.vers(retour.gain, Math.min(.92, e.retour / 100)); ds.forEach(x => u.vers(x.delayTime, e.vitesse / 1000)); });

@@ -94,9 +94,9 @@ function spectre(x, taux) {
 }
 // Les fréquences qui sifflent dans une voix : trois petites coupes au plus, étroites. Pas en dessous de 1300 Hz : là, une pointe est une note chantée.
 function resonances(sp) {
-  const pas = 2 ** (1 / 6), l = []; for (let f = 1300; f < 7500; f *= pas) l.push([f, sp.zone(f / 2 ** (1 / 12), f * 2 ** (1 / 12))]);
+  const pas = 2 ** (1 / 6), l = []; for (let f = 1000; f < 9500; f *= pas) l.push([f, sp.zone(f / 2 ** (1 / 12), f * 2 ** (1 / 12))]);
   const trop = l.map(([f, v], i) => { const v0 = l.slice(Math.max(0, i - 5), i + 6).filter((_, j, t) => Math.abs(j - Math.min(5, i)) > 1).map(x => x[1]); return [f, v - v0.reduce((a, b) => a + b, 0) / v0.length]; });
-  return trop.filter(([f, v], i) => v > 6 && v >= (trop[i - 1]?.[1] ?? -99) && v >= (trop[i + 1]?.[1] ?? -99)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, v]) => [Math.round(f), -demi(borner((v - 4) * .6, 1, 4.5)), 3.5]);
+  return trop.filter(([f, v], i) => f > 1400 && f < 7500 && v > 6 && v >= (trop[i - 1]?.[1] ?? -99) && v >= (trop[i + 1]?.[1] ?? -99)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, v]) => [Math.round(f), -demi(borner((v - 4) * .6, 1, 4.5)), 3.5]);
 }
 // Équilibre habituel d'un morceau sorti dans le commerce, par zone (dB par rapport aux médiums, estimation d'après des moyennes connues).
 const ZONES = [[45, 110], [140, 280], [320, 640], [1700, 3600], [4500, 8000], [9000, 15000]], MODELE = [9, 4.5, 2.5, -3, -7.5, -12];

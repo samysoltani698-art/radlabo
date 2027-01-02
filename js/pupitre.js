@@ -63,7 +63,7 @@ export function creerPupitre(c, sortie, pro, pistes) {
     return entree;
   }
   function envies(e, vite = false) {
-    Object.assign(env, { voix: 0, basses: 0, clarte: 0, espace: 0, largeur: 0 }, e); const vers = (a, v) => (vite ? (a.value = v) : a.setTargetAtTime(v, c.currentTime, .03));
+    e = { ...e }; for (const k in env) env[k] = e[k] || 0; const vers = (a, v) => (vite ? (a.value = v) : a.setTargetAtTime(v, c.currentTime, .03));
     vers(fader.gain, db(env.voix * 1.25)); vers(basses.gain, env.basses * 1.75); vers(clair.gain, env.clarte * 1.1); vers(air.gain, env.clarte * 1.2); vers(corps.gain, -env.clarte * .6); vers(dose.gain, db(env.espace * 2.5));
     const l = 1 + env.largeur * .14; for (const [g, droit] of cotes) vers(g.gain, droit ? (1 + l) / 2 : (1 - l) / 2);
   }
@@ -74,9 +74,9 @@ export function creerPupitre(c, sortie, pro, pistes) {
 /* ---------- le limiteur de l'export : il voit venir les sommets, même ceux qui se cachent entre deux échantillons ---------- */
 const PLAFOND = db(-1);
 export function limiter(canaux, taux, force = 1, plafond = PLAFOND) { // force : gain avant le limiteur
-  const n = canaux[0].length, avance = Math.round(.003 * taux), besoin = new Float32Array(n).fill(1), C = [[-.0625, .5625, .5625, -.0625], [-.0703, .8672, .2266, -.0234], [-.0234, .2266, .8672, -.0703]]; let touche = false;
-  for (const x of canaux) for (let i = 1; i < n - 2; i++) {
-    let m = Math.abs(x[i]) * force; if (m > plafond * .6) for (const [a, b, c, d] of C) { const v = Math.abs(a * x[i - 1] + b * x[i] + c * x[i + 1] + d * x[i + 2]) * force; if (v > m) m = v; }
+  const n = canaux[0].length, avance = Math.round(.003 * taux), besoin = new Float32Array(n).fill(1), C = [[.0065, -.0249, .0641, -.1581, .8957, .2865, -.0991, .0409, -.0138, .0021], [.0056, -.0266, .0727, -.1756, .6237, .6237, -.1756, .0727, -.0266, .0056], [.0021, -.0138, .0409, -.0991, .2865, .8957, -.1581, .0641, -.0249, .0065]]; let touche = false;
+  for (const x of canaux) for (let i = 4; i < n - 5; i++) {
+    let m = Math.abs(x[i]) * force; if (m > plafond * .6) for (const q of C) { let v = 0; for (let k = 0; k < 10; k++) v += q[k] * x[i - 4 + k]; v = Math.abs(v) * force; if (v > m) m = v; }
     if (m > plafond) { const g = plafond / m; if (g < besoin[i]) { besoin[i] = g; touche = true; } }
   }
   if (!touche) { if (force !== 1) for (const x of canaux) for (let i = 0; i < n; i++) x[i] *= force; return canaux; }
