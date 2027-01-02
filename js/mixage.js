@@ -4,6 +4,7 @@ import { effetsDe, NEUTRE, pareils, regles } from './effets.js';
 import { mixageDe } from './mixages.js';
 import { MASTERS, TEINTES } from './maitre.js';
 import { chante, ecrireSuivi, limiter, PAS_SUIVI } from './pupitre.js';
+import { reperer } from './bouche.js';
 export { chante };
 
 export const souffler = () => new Promise(ok => setTimeout(ok));
@@ -66,20 +67,25 @@ export async function regler(pistes, sons, duree, style, pro = null) {
 /* ---------- ce que l'ingénieur écoute ---------- */
 const dB = v => 10 * Math.log10(v + 1e-12);
 // La main sur le fader : compare chaque seconde de voix à la moyenne de la prise, en regardant un peu en avance.
-export function suivre(x, taux, { force = .75, haut = 7, bas = 5 } = {}) {
+// mots : ce que l'oreille garde (voir bouche.js). Sans mot, le fader ne monte jamais : il descend, pour ne pas ramener les respirations.
+const SOUFFLE = 9;
+export function suivre(x, taux, { force = .75, haut = 7, bas = 5, mots = null } = {}) {
   const e = energies([x], taux), n = e.length, L = sonieDe(e); if (!Number.isFinite(L) || n < 10) return null;
-  const porte = 10 ** ((L - 16) / 10), g = new Float32Array(n).fill(NaN);
+  const porte = 10 ** ((L - 16) / 10), g = new Float32Array(n).fill(NaN), h = taux * .1 / (mots?.h || 1);
+  const part = k => { if (!mots) return 1; let s = 0, q = 0; for (let t = Math.floor(k * h), f = Math.min(mots.T, Math.floor((k + 1) * h)); t < f; t++) { s += mots.garde[t]; q++; } return q ? s / q : 1; }, dit = Float32Array.from({ length: n }, (_, k) => part(k));
   for (let k = 0; k < n; k++) {
-    if (e[k] < porte) continue; let s = 0, w = 0;
-    for (let j = Math.max(0, k - 9), f = Math.min(n, k + 10); j < f; j++) if (e[j] >= porte) { const p = 1 - Math.abs(j - k) / 11; s += e[j] * p; w += p; }
+    if (e[k] < porte || dit[k] < .3) continue; let s = 0, w = 0;
+    for (let j = Math.max(0, k - 9), f = Math.min(n, k + 10); j < f; j++) if (e[j] >= porte && dit[j] >= .3) { const p = 1 - Math.abs(j - k) / 11; s += e[j] * p; w += p; }
     g[k] = borner((L - dB(s / w) + .691) * force, -bas, haut);
   }
   let d = -1; for (let k = 0; k < n; k++) if (!Number.isNaN(g[k])) { // entre deux phrases, le fader glisse de l'une à l'autre
     if (d < 0) g.fill(g[k], 0, k); else for (let j = d + 1; j < k; j++) g[j] = g[d] + (g[k] - g[d]) * (j - d) / (k - d); d = k;
   }
   if (d < 0) return null; g.fill(g[d], d);
-  const pas = Math.round(PAS_SUIVI * 10), l = []; for (let k = 0; k <= n; k += pas) { let s = 0, q = 0; for (let j = Math.max(0, k - 2); j <= Math.min(n - 1, k + 2); j++) { s += g[j]; q++; } l.push(q ? s / q : g[n - 1]); }
-  return l.some(v => Math.abs(v) > .6) ? l : null;
+  const vide = k => k < 0 || k >= n || (!dit[k] && dB(e[k]) - .691 < L - 2); // 0,3 s sans un mot, et pas plus fort que la voix : une respiration
+  const amplitude = g.reduce((m, v) => Math.max(m, Math.abs(v)), 0); if (mots) { const v = g.slice(); for (let k = 0; k < n; k++) if (vide(k - 1) && vide(k) && vide(k + 1)) g[k] = Math.min(0, v[k]) - SOUFFLE; }
+  const pas = Math.round(PAS_SUIVI * 10), l = []; for (let k = 0; k <= n; k += pas) { let s = 0, q = 0; for (let j = Math.max(0, k - 1); j <= Math.min(n - 1, k + 1); j++) { s += g[j]; q++; } l.push(q ? s / q : g[n - 1]); }
+  return l.some(v => Math.abs(v) > .6) ? Object.assign(l, { amplitude }) : null;
 }
 // Énergie par fréquence, seulement quand ça joue.
 function spectre(x, taux) {
@@ -113,13 +119,25 @@ function automatiques(p) {
   const e = effetsDe(p); if (p.auto) return p.auto === JSON.stringify(e);
   return p.genre === 'voix' ? e.compression === 42 && e.lieu === 'plaque' && [14, 24].includes(e.reverb) && [100, 160].includes(e.coupeBas) : pareils(e, { ...NEUTRE, mediums: -2.5, presence: -1 });
 }
+// Comprend-on les mots ? Écart entre la voix et la musique là où l'oreille les reconnaît (1 à 4 kHz), pendant que la voix chante. En dB : au milieu, et dans les moments difficiles.
+const zoneMots = (x, taux) => filtrer(filtrer(x, taux, 'haut', 900, 0, .7), taux, 'bande', 2200, 0, .7);
+function comprendre(voix, fond, taux) {
+  const v = energies([voix], taux), f = energies([fond], taux), mv = energies([voix], taux, zoneMots), mf = energies([fond], taux, zoneMots), porte = 10 ** ((sonieDe(v) + .691 - 14) / 10), d = [];
+  for (let k = 0; k < v.length; k++) if (v[k] > porte && f[k] > 1e-7) d.push(dB(mv[k]) - dB(mf[k])); if (d.length < 10) return null; d.sort((a, b) => a - b);
+  return { milieu: d[d.length >> 1], dur: d[Math.floor(d.length * .2)] };
+}
 // Renvoie { pistes, maitre, fait } sans toucher au projet. fait : les phrases à montrer.
-export async function mixerPourMoi({ pistes, sons, duree, type = 'Équilibré', style = null, tempo = 0, avance = () => {}, arret = {} }) {
+// preparer(pistes) : fabrique les voix nettoyées. entendreMots(x, taux) : sépare les mots des respirations.
+export async function mixerPourMoi({ pistes, sons, duree, type = 'Équilibré', style = null, tempo = 0, preparer = null, entendreMots = async (x, taux) => reperer(x, taux), avance = () => {}, arret = {} }) {
   const t = mixageDe(type), neuf = JSON.parse(JSON.stringify(pistes)); style ||= t.finition;
   for (const p of neuf) { if (automatiques(p)) p.effets = { ...NEUTRE }; delete p.auto; }
   const actives = neuf.filter(p => !p.muet), fait = [], mesures = new Map(), pro = { v: 1, voix: {}, suivi: {}, creux: demi(4 * (t.place ?? 1)), serre: Math.round(borner((t.compression ?? 42) / 130, .15, .5) * 100) / 100 }, sourdine = { queue: false, maitre: null, pur: true, suivi: pro.suivi };
+  // D'abord une voix propre : tout ce qui suit la remonte, donc ses bruits aussi. « brute » : la personne a choisi de la garder telle quelle.
+  const salies = preparer ? neuf.filter(p => chante(p) && !p.muet && !p.propre && !p.brute && p.morceaux.length) : [];
+  if (salies.length) { for (const p of salies) p.propre = neuf.find(q => q !== p && q.propre && q.morceaux.some(m => p.morceaux.some(o => o.son === m.son)))?.propre || 'studio'; await preparer(neuf); if (arret.oui) return null; }
+  let amplitude = 0;
   for (const p of actives.filter(chante)) for (const m of p.morceaux) {
-    const son = sons.get(m.son); if (!son || pro.suivi[m.son] !== undefined) continue; const b = tamponDe(p, son), l = suivre(b.getChannelData(0), b.sampleRate); if (l) pro.suivi[m.son] = ecrireSuivi(l); await souffler();
+    const son = sons.get(m.son); if (!son || pro.suivi[m.son] !== undefined) continue; const b = tamponDe(p, son), x = b.getChannelData(0), mots = await entendreMots(x, b.sampleRate).catch(() => null), l = suivre(x, b.sampleRate, { mots }); if (l) { pro.suivi[m.son] = ecrireSuivi(l); amplitude = Math.max(amplitude, l.amplitude); } await souffler(); if (arret.oui) return null;
   }
   for (const [i, p] of actives.entries()) {
     const [depuis, long] = passage([p], sons, duree), nue = { ...p, volume: 1, effets: { ...effetsDe(p), reverb: 0, echo: 0, cote: 0 } };
@@ -173,12 +191,23 @@ export async function mixerPourMoi({ pistes, sons, duree, type = 'Équilibré', 
   if (fonds.length) { const b = await ecouter(fonds); pro.refM = efficace(mono(b), b.sampleRate); }
   if (batteries.length && batteries.length < fonds.length) { const b = await ecouter(batteries); pro.refB = efficace(filtrer(mono(b), b.sampleRate, 'bande', 70, 0, .7), b.sampleRate); }
   for (const k of ['ref', 'refM', 'refB']) pro[k] = arrondi(pro[k] || 0); if (arret.oui) return null;
+  /* on réécoute le mélange : tant que la prod cache les mots, elle s'ouvre davantage, puis elle descend */
+  if (voix.length && fonds.length) {
+    const but = 6 + (t.voix || 0) * 1.2 - (t.fond || 0) * .5, k0 = pro.creux; let baisse = 0;
+    for (let k = 0; k < 4; k++) {
+      const [v, f] = await Promise.all(['voix', 'fond'].map(seul => ecouter(neuf.filter(p => !p.muet), { pro: { ...pro, seul } }))), r = comprendre(mono(v), mono(f), v.sampleRate); await souffler(); if (arret.oui) return null;
+      const manque = r ? Math.max(but - r.milieu, but - 5 - r.dur) : 0; if (manque < .5) break;
+      const ouvre = demi(borner(manque * .5, 0, Math.max(0, Math.min(k0 + 3, 9) - pro.creux))), b = borner(manque - ouvre, 0, 5 - baisse); if (!ouvre && b < .25) break;
+      pro.creux += ouvre; baisse += b; const g = 10 ** (-b / 20); for (const p of fonds) p.volume = Math.max(.02, Math.round(p.volume * g * 1000) / 1000); for (const k of ['refM', 'refB']) pro[k] = arrondi(pro[k] * g);
+    }
+  }
   const brut = await mixer(neuf, sons, long, { depuis, queue: false, maitre: null, pur: true, suivi: pro.suivi, pro }), x = mono(brut); pro.teinte = teinter(x, brut.sampleRate);
   const grave = efficace(passeBas(x, brut.sampleRate, 130), brut.sampleRate), aigu = efficace(filtrer(x, brut.sampleRate, 'haut', 3600, 0, .7), brut.sampleRate); pro.zones = [grave, efficace(x, brut.sampleRate), aigu].map(v => Math.round(20 * Math.log10(v + 1e-4)));
   const maitre = { ...await regler(neuf, sons, duree, style, pro), mix: type }; if (arret.oui) return null;
-  const suivis = Object.values(pro.suivi), amplitude = Math.max(0, ...suivis.flatMap(s => [...s].map(c => Math.abs(c.charCodeAt(0) - 85) / 2))), coupes = Object.values(pro.voix).reduce((s, v) => s + (v.res?.length || 0), 0);
+  const coupes = Object.values(pro.voix).reduce((s, v) => s + (v.res?.length || 0), 0);
   if (voix.length && fonds.length) fait.push(t.voix > .9 ? 'Voix bien devant la prod' : t.voix < -.4 ? 'Voix fondue dans la prod' : 'Voix posée juste devant la prod'); else fait.push('Volumes équilibrés');
-  if (suivis.length) fait.push(`Volume de la voix suivi mot par mot, jusqu'à ${Math.round(amplitude)} dB`);
+  if (salies.length) fait.push('Voix nettoyée avant de mixer : respirations et bruits de bouche');
+  if (amplitude >= 1) fait.push(`Volume de la voix suivi mot par mot, jusqu'à ${Math.round(amplitude)} dB`);
   if (voix.length && fonds.length) fait.push('La prod se creuse seulement quand tu chantes');
   if (coupes) fait.push(coupes > 1 ? `${coupes} résonances gênantes adoucies` : 'Une résonance gênante adoucie');
   if (voix.length) fait.push(gardes < voix.length ? `Voix traitée façon « ${type} », « s » retenus` : '« S » retenus un par un');

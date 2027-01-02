@@ -30,6 +30,7 @@ import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
 import { tonaliteDuNom } from './tonalite.js';
 import { trouverTempo } from './tempo.js';
+import { grille as grille0 } from './placement.js';
 import { preparerVoix, mesurerNiveau } from './voix.js';
 import * as timeline from './timeline.js';
 import * as montage from './montage.js';
@@ -1742,7 +1743,7 @@ function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
   for (const [v, nom, detail] of PROPRES) {
     const b = document.createElement('button'); b.innerHTML = `<b>${nom}</b>${detail}`; g.append(b);
     b.onclick = async () => {
-      if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) p.propre = v; else delete p.propre; changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v === 'studio' ? 'J\'écoute ton micro et je corrige…' : v ? 'Je nettoie ta voix…' : '';
+      if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) { p.propre = v; delete p.brute; } else { delete p.propre; p.brute = true; } changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v === 'studio' ? 'J\'écoute ton micro et je corrige…' : v ? 'Je nettoie ta voix…' : '';
       if (!await rafraichirAccord() || moi !== tour || pr !== projet) return; const gains = tous.flatMap(p => p.morceaux.map(m => sons.get(m.son)?.propre?.gain)).filter(Number.isFinite), db = Math.round(Math.max(0, ...gains));
       const dits = q => [...new Set(tous.flatMap(p => p.morceaux.flatMap(m => sons.get(m.son)?.propre?.[q] || [])))], f = dits('fait').slice(0, 4), aide = dits('conseils')[0];
       const total = q => [...new Set(tous.flatMap(p => p.morceaux.map(m => m.son)))].reduce((s, id) => s + (sons.get(id)?.propre?.[q] || 0), 0), pl = (n, un, des) => (n ? `${n} ${n > 1 ? des : un}` : ''), so = total('souffles'), cl = total('clics'), ote = [pl(so, 'respiration', 'respirations'), cl ? 'bruits de bouche' : ''].filter(Boolean).join(' et '), enleve = ote && ote.replace(/^./, l => l.toUpperCase()) + (cl ? ' atténués. ' : so > 1 ? ' atténuées. ' : ' atténuée. ');
@@ -2167,8 +2168,8 @@ function panneauMixage(fait) {
     texte(corps, 'Comparé au même volume, pour que ton oreille juge le son et pas la puissance.').className = 'aide';
   }
   const mixerEn = type => duo?.demander(projet.pistes.map(p => p.id)) || travailler(corps, 'J\'écoute tes pistes…', async (avance, arret) => {
-    const ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), type, style: type === m?.mix || (m && !m.mix) ? m.style : null, tempo: projet.tempo, avance, arret });
-    if (!r) return null; if (m?.pro?.envie) r.maitre.pro.envie = m.pro.envie;
+    const pr = projet, ancien = { pistes: JSON.parse(JSON.stringify(projet.pistes)), maitre: projet.maitre }, r = await mixerPourMoi({ pistes: projet.pistes, sons, duree: duree(), type, style: type === m?.mix || (m && !m.mix) ? m.style : null, tempo: projet.tempo, preparer: pistes => accorderTout({ ...pr, pistes }), entendreMots: (x, taux) => { const y = x.slice(); return demander('mots', { x: y, taux }, [y.buffer]); }, avance, arret });
+    if (!r) { await accorderTout(pr); return null; } if (m?.pro?.envie) r.maitre.pro.envie = m.pro.envie; // abandon : les sons d'avant reviennent
     const L = await mesurer(ancien.pistes, sons, duree(), ancien.maitre || null), g = MASTERS[r.maitre.style].cible - L;
     if (arret.oui) return null;
     return () => { avantMix = { pistes: ancien.pistes, maitre: { ...PLAT, ...ancien.maitre, gain: (ancien.maitre?.gain || 0) + (Number.isFinite(g) ? Math.min(18, Math.max(-18, g)) : 0) } }; projet.pistes = r.pistes; projet.maitre = r.maitre; return r.fait; };
@@ -2223,7 +2224,15 @@ async function travailler(corps, mot, faire, suite) { // suite : ce qui s'affich
 const inge = creerInge({
   ouvrirPanneau, bouton, texte, dire, travailler, projet: () => projet, sons, duree, duo: () => duo, nouvelId, max: PISTES_MAX, preparer: accorderTout,
   ausculter: async (id, de, a) => { const s = await stockage.lire('sons', id); if (!s) return null; const t = await moteur.decoder(s.octets), x = t.getChannelData(0).slice(); return demander('ausculter', { x, taux: t.sampleRate, de, a }, [x.buffer]); },
+  entendre: async (id, de, a) => { const t = sons.get(id).tampon, T = t.sampleRate, d = Math.max(0, de - .3), x = t.getChannelData(0).slice(Math.round(d * T), Math.round((a + 1) * T)); return demander('entendre', { x, taux: T, de: Math.round(d * T) / T }, [x.buffer]); }, tempo: grilleSure,
 });
+// La grille du morceau, vérifiée sur la prod. null : on ne sait pas, donc on ne déplace rien.
+async function grilleSure() {
+  const p = prod(), d = m => m.debut - (p.ajust || 0) - m.decalage; if (!p) return projet.tempo && projet.pistes.some(x => x.motif || x.compo) ? { bpm: projet.tempo, premier: projet.premier || 0, sur: true } : null;
+  const t = sons.get(p.morceaux[0].son).tampon, decal = d(p.morceaux[0]), x = t.getChannelData(0).slice(), y = t.numberOfChannels > 1 && t.getChannelData(1); if (y) for (let i = 0; i < x.length; i++) x[i] = (x[i] + y[i]) / 2;
+  const r = await demander('grille', { x, taux: t.sampleRate, bpm: projet.tempo, premier: (projet.premier || 0) - decal }, [x.buffer]); if (!r) return null; const c = 15 / r.bpm;
+  return p.morceaux.every(m => m.son === p.morceaux[0].son && Math.abs((d(m) - decal) / c - Math.round((d(m) - decal) / c)) * c < .012) ? grille0(r.bpm, r.premier + decal, r.tranches, decal) : null; // une prod remontée hors du temps ne sert plus de repère
+}
 const voixOuProd = p => (STYLES[p.genre] && !p.corde ? p.genre : 'prod');
 
 function reglageVolume(p, corps) {
