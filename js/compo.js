@@ -1,7 +1,8 @@
 // Une prod composée dans l'atelier : des canaux (sons), des motifs (pas et notes) et un plan (quel motif joue à quelle mesure).
 import { RYTHMES, INSTRUMENTS as COUPS, creerMotif, echantillon } from './batterie.js';
 import { note, instrumentDe, notesDe, accordsDe } from './instruments.js';
-import { BRUITS, fabriquerBruit } from './bruitages.js';
+import { BRUITS, fabriquerBruit } from './bruitages.js'; // seulement pour les prods déjà faites avec les anciens bruits
+import { FICHIERS, coupVrai } from './vraisSons.js';
 import { sonA } from './echantillons.js';
 const T = 44100, e = Math.exp;
 export const MAX = { canaux: 16, motifs: 12, mesures: 96, secondes: 300 };
@@ -25,7 +26,7 @@ const coups = new Map();
 export async function sonDe(x) { // le son d'un coup : batterie, bruitage ou son de l'utilisateur
   if (x.type === 'son') return sonA(x.son, x.hauteur || 0);
   const cle = [x.type, x.kit, x.quoi].join('|');
-  if (!coups.has(cle)) coups.set(cle, x.type === 'coup' ? await echantillon(x.kit, x.quoi) : BRUITS[x.kit]?.[x.quoi] ? fabriquerBruit(x.kit, x.quoi) : new Float32Array(1));
+  if (!coups.has(cle)) coups.set(cle, x.type === 'coup' ? await echantillon(x.kit, x.quoi) : FICHIERS.has(x.quoi) ? await coupVrai(x.quoi) : BRUITS[x.kit]?.[x.quoi] ? fabriquerBruit(x.kit, x.quoi) : new Float32Array(1));
   return coups.get(cle);
 }
 const souffler = () => new Promise(ok => setTimeout(ok));

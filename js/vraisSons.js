@@ -1,7 +1,8 @@
 // Vrais bruitages enregistrés (dossier sons/, domaine public). Chaque son vise un instant : le sommet de la montée, l'attaque du choc ou la fin du geste.
 import * as moteur from './moteur.js';
+import { LISTE } from './bruitsListe.js';
 const CACHE = 'sons-radlabo-1'; // à part du cache de l'appli : une mise à jour ne les retélécharge pas. Changer le numéro si un son change.
-export const VRAIS = { // nom : [fichier, ce qui tombe sur l'instant visé]
+const PREMIERS = { // nom : [fichier, ce qui tombe sur l'instant visé]
   'Montées': {
     'Cymbale qui monte': ['montee-cymbale', 'pic'], 'Cymbale courte': ['montee-cymbale-courte', 'pic'], 'Cymbale longue': ['montee-cymbale-longue', 'pic'], 'Cymbale à l\'envers': ['cymbale-envers', 'fin'],
     'Caisse qui accélère': ['caisse', 'fin'], 'Roulement de caisse': ['roulement-caisse', 'fin'], 'Timbales': ['roulement-timbale', 'fin'], 'Grosse caisse': ['roulement-grosse-caisse', 'pic'], 'Gong à l\'envers': ['gong-envers', 'fin'], 'Carillon qui monte': ['carillon-montant', 'pic'],
@@ -14,13 +15,19 @@ export const VRAIS = { // nom : [fichier, ce qui tombe sur l'instant visé]
     'Boum cinéma': ['boum-cinema', 'attaque'], 'Boum grave': ['boum-grave', 'attaque'], 'Gros tambour': ['grosse-caisse', 'attaque'], 'Cymbale crash': ['crash', 'attaque'], 'Petite cymbale': ['splash', 'attaque'], 'Gong': ['gong', 'attaque'], 'Porte claquée': ['porte', 'attaque'],
   },
 };
+export const ANNONCES = Object.keys(PREMIERS); // les rayons qui servent à annoncer un morceau
+export const VRAIS = Object.fromEntries(Object.keys(LISTE).map(r => [r, { ...PREMIERS[r], ...LISTE[r] }]));
 const adresse = f => new URL(`../sons/${f}.mp3`, import.meta.url).href;
 async function octets(f) {
   const u = adresse(f); let c = null; try { c = await caches.open(CACHE); const r = await c.match(u); if (r) return r.arrayBuffer(); } catch {}
   const r = await fetch(u); if (!r.ok) throw new Error('son introuvable'); if (c) await c.put(u, r.clone()).catch(() => {}); return r.arrayBuffer();
 }
-// Garde tous les sons sur l'appareil, pour les avoir ensuite sans Internet.
-let garde; export const garder = () => garde ??= (async () => { for (const r of Object.values(VRAIS)) for (const [f] of Object.values(r)) await octets(f); })().catch(() => { garde = null; });
+// Garde des rayons entiers sur l'appareil, pour les avoir ensuite sans Internet. Un rayon à la fois : tout prendre d'un coup pèserait 17 Mo.
+const gardes = new Map(); let file = Promise.resolve();
+export function garder(...rayons) {
+  for (const r of rayons) if (!gardes.has(r)) { gardes.set(r, 1); file = file.then(async () => { for (const [f] of Object.values(VRAIS[r])) await octets(f); }).catch(() => { gardes.delete(r); }); }
+  return file;
+}
 
 // L'instant visé est mesuré dans le son décodé : le léger blanc que certains téléphones laissent au début d'un MP3 ne compte pas.
 export function repere(b, quoi) {
@@ -31,7 +38,18 @@ export function repere(b, quoi) {
   const s = Math.max(...e) * (quoi === 'fin' ? .25 : .5); return quoi === 'fin' ? (e.length - [...e].reverse().findIndex(v => v >= s)) * .01 : e.findIndex(v => v >= s) * .01;
 }
 const pret = new Map();
-async function charger(f) { if (!pret.has(f)) { const o = await octets(f); pret.set(f, { octets: o.slice(0), tampon: await moteur.decoder(o) }); } return pret.get(f); }
+async function charger(f) { // les derniers sons écoutés restent prêts, pas tous : la mémoire d'un téléphone est petite
+  let s = pret.get(f); if (!s) { const o = await octets(f); s = { octets: o.slice(0), tampon: await moteur.decoder(o) }; }
+  pret.delete(f); pret.set(f, s); if (pret.size > 24) pret.delete(pret.keys().next().value); return s;
+}
+// Un vrai bruit comme coup d'une prod de l'atelier : une seule voie à 44 100 Hz, sans blanc au début.
+export const FICHIERS = new Set(Object.values(VRAIS).flatMap(l => Object.values(l).map(([f]) => f)));
+export async function coupVrai(f) {
+  const { tampon: b } = await charger(f); let d = b.getChannelData(0);
+  if (b.sampleRate !== 44100) { const o = new OfflineAudioContext(1, Math.ceil(b.duration * 44100), 44100), s = o.createBufferSource(); s.buffer = b; s.connect(o.destination); s.start(); d = (await o.startRendering()).getChannelData(0); }
+  else if (b.numberOfChannels > 1) { const x = b.getChannelData(1); d = d.map((v, i) => (v + x[i]) / 2); }
+  let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); const i = d.findIndex(v => Math.abs(v) > m * .01); return d.slice(Math.max(0, i - 40));
+}
 const tampon = (canaux, t) => { const b = moteur.contexte().createBuffer(canaux.length, canaux[0].length, t); canaux.forEach((c, i) => b.copyToChannel(c, i)); return b; };
 
 // Huit temps de vraie caisse claire, de plus en plus serrés, de plus en plus forts et aigus, au tempo du morceau.

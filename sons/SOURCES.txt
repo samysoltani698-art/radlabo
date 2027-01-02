@@ -1,0 +1,276 @@
+Vrais enregistrements de freesound.org, tous dans le domaine public (Creative Commons Zero, CC0 1.0), merci à leurs auteurs.
+Repris du jeu de données FSD50K (Fonseca et al., 2020), découpés, parfois retournés, et mis au même volume par outils/bruits-freesound.py.
+
+moteur-monte.mp3 : « Vin diesel.m4a », pedrovb, freesound.org/s/424865
+fusee.mp3 : « whistleAndReport.aif », sbarncar, freesound.org/s/121558
+inspiration.mp3 : « Gasp Inhale », u3190, freesound.org/s/169931
+bouilloire.mp3 : « Tea kettle boiling whistling.wav », sethlind, freesound.org/s/265017
+decollage.mp3 : « Jet Takeoff 1.WAV », bigpickle51, freesound.org/s/219466
+chasseur.mp3 : « F16 takeoff 2.WAV », Sandermotions, freesound.org/s/276291
+piano-envers.mp3 : « Manthey-A0.WAV », Meg, freesound.org/s/83114
+guitare-envers.mp3 : « Guitar chord 1.wav », uzerx, freesound.org/s/60137
+verre-envers.mp3 : « Glass Hits floor, breaks, shatters.wav », issalcake, freesound.org/s/115916
+tonnerre-envers.mp3 : « Thunder clap # 3.wav », the_yura, freesound.org/s/240228
+cri-envers.mp3 : « pandoramachineannalisaloefflerscreams_02.flac », pushkin, freesound.org/s/241592
+cloche-envers.mp3 : « campana.wav », extrafonia, freesound.org/s/321628
+explosion-envers.mp3 : « Knall1_lang.wav », 317wurst, freesound.org/s/413212
+voiture-passe.mp3 : « Car by med Toyota SUV 2 DonFX.wav », Donmann, freesound.org/s/233471
+moto-passe.mp3 : « motorcycle real pass by fast Saravena, Colombia 2016.flac », kyles, freesound.org/s/405019
+bolide.mp3 : « backstraight.aif », Heigh-hoo, freesound.org/s/14833
+avion-passe.mp3 : « Jet Plane 6 (cleanest recording) », cliftonmcarlson, freesound.org/s/251962
+train-passe.mp3 : « S-Bahn Train passing close 1 », simgo, freesound.org/s/380685
+skate.mp3 : « Skater.wav », dggrunzweig, freesound.org/s/341564
+epee.mp3 : « Sword Movement Single 3 », deleted_user_6479820, freesound.org/s/395264
+epees-air.mp3 : « Sword Swipes », Pinball_Wiz, freesound.org/s/380488
+baton.mp3 : « swosh-08.flac - "stick cutting air" », qubodup, freesound.org/s/59995
+barre.mp3 : « Swoosh Metal Rod Swing Sound made with Bamboo Stick », qubodup, freesound.org/s/60006
+fouet.mp3 : « Whip Crack Swish », deleted_user_6479820, freesound.org/s/394099
+flamme.mp3 : « Gas furnace - Relaxed ignition  », ldezem, freesound.org/s/386162
+ailes.mp3 : « Bird Wings.aif », TOC1, freesound.org/s/120107
+rafale-vent.mp3 : « Wind2.mp3 », vandale, freesound.org/s/379468
+vague.mp3 : « Ambience EXT day beach medium waves splash (estoril portugal).flac », corkob, freesound.org/s/392647
+derapage.mp3 : « car park skiding corner.wav », martian, freesound.org/s/178889
+papier-dechire.mp3 : « Ripping Paper.wav », fotoshop, freesound.org/s/90801
+zip.mp3 : « Zipper Open & Close.wav », jyoung20, freesound.org/s/125422
+velcro.mp3 : « Velcro.wav », EverydaySounds, freesound.org/s/125063
+scotch.mp3 : « tearing of tape.wav », 13GPanska_Langerova_Lucie, freesound.org/s/378298
+porte-coulissante.mp3 : « autoslidingdoors.aiff », klangfabrik, freesound.org/s/128650
+vapeur.mp3 : « Steam », altfuture, freesound.org/s/174628
+explosion.mp3 : « explosion.aif », plamdi1, freesound.org/s/95058
+explosion-loin.mp3 : « low mid afar explosion 1.wav », Veiler, freesound.org/s/264031
+tonnerre.mp3 : « 2016-10-06 Thunder Crack.wav », kingsrow, freesound.org/s/361772
+canon.mp3 : « Railgun - Extremely LOUD Cannon », qubodup, freesound.org/s/162260
+artifice.mp3 : « fireworks impact9.wav », schafferdavid, freesound.org/s/198337
+gros-petard.mp3 : « Knall1_lang.wav », 317wurst, freesound.org/s/413212
+petard.mp3 : « firecracker tablet.aif », ikbenraar, freesound.org/s/126566
+verre-brise.mp3 : « small-shot-glass-breaking.wav », joshs, freesound.org/s/320167
+vitre.mp3 : « 012.wav », gevaroy, freesound.org/s/173604
+vaisselle.mp3 : « glass2.wav », drewkelly, freesound.org/s/172000
+glace.mp3 : « sharp smashing ice.wav », cognito perceptu, freesound.org/s/267573
+enclume.mp3 : « Anvil - Lokomo A 100 kg - Forging very hot steel 1 time short », ldezem, freesound.org/s/386120
+tuyau.mp3 : « VSH-32-hand-slap-metal pipe-short.wav », newagesoup, freesound.org/s/369132
+porte-metal.mp3 : « door metal big heavy close kinda slam thud echo offmic.wav », kyles, freesound.org/s/406197
+porte-usine.mp3 : « Metal Door Slam_SoundSmith.wav », Lunardrive, freesound.org/s/48980
+portiere.mp3 : « Car Door Porter Closing Muffled.wav », RutgerMuller, freesound.org/s/50698
+bois-casse.mp3 : « Wood Crack 1 », corkscr3w, freesound.org/s/183453
+coup-sourd.mp3 : « Thump 1.wav », Adam_N, freesound.org/s/164585
+chute.mp3 : « Thump; close.wav », TylerAM, freesound.org/s/389665
+couvercle.mp3 : « Lid of chest hitting_northern87 », northern87, freesound.org/s/369988
+plongeon.mp3 : « water splash », audiosmedia, freesound.org/s/243519
+rocher-eau.mp3 : « rock splash.wav », 13GPanska_Kubinova_Karolina, freesound.org/s/378262
+ballon.mp3 : « Balloon-Burst-07.wav », Gniffelbaf, freesound.org/s/82121
+chaines.mp3 : « Steel - Chain drop », ldezem, freesound.org/s/386213
+pieces.mp3 : « coins dropped on wood », ssierra1202, freesound.org/s/391951
+piece-tourne.mp3 : « Coin Spin », janbezouska, freesound.org/s/386452
+piece-sur-pieces.mp3 : « Coin on coins_06.wav », Adam_N, freesound.org/s/349280
+pluie-pieces.mp3 : « Coins Being Poured », FractalStudios, freesound.org/s/363089
+poignee-pieces.mp3 : « coins from hand to table.wav », jankisjes, freesound.org/s/187144
+ka-ching.mp3 : « Cha Ching.wav », guest, freesound.org/s/351304
+caisse-enregistreuse.mp3 : « cash register 2.wav », ToddBradley, freesound.org/s/32904
+monnaie-machine.mp3 : « Arcade Change », HarryPeeks, freesound.org/s/242138
+cles.mp3 : « Keys_Jingling.wav », tcrocker68, freesound.org/s/235594
+cles-tombent.mp3 : « keys_dropped.wav », vibe_crc, freesound.org/s/51439
+serrure.mp3 : « Opening the lock with keys », seenms, freesound.org/s/422262
+police.mp3 : « MISC_Police_Siren_Wailer_Static_001.wav », conleec, freesound.org/s/159753
+police-fonce.mp3 : « MISC_Police_Siren_Start_Away_001.wav », conleec, freesound.org/s/159750
+police-passe.mp3 : « 8 police cars passing w sirens.WAV », goose278, freesound.org/s/165166
+ambulance.mp3 : « Ambulance.aif », bwav, freesound.org/s/203720
+pompiers.mp3 : « Fire Truck Siren », contramundum, freesound.org/s/315758
+megaphone.mp3 : « Megaphone siren.wav », Adam_N, freesound.org/s/326074
+klaxon.mp3 : « Car Horn.wav », bsumusictech, freesound.org/s/83465
+klaxon-bus.mp3 : « Klakson Telolet (Indonesian Big Bus Custom Horn) », redafs, freesound.org/s/371450
+klaxon-train.mp3 : « Locomotive Horn (whistle) », kangaroovindaloo, freesound.org/s/278176
+paquebot.mp3 : « Cruise Ship Horn, 3x », Kinoton, freesound.org/s/352374
+alarme-voiture.mp3 : « caralarm.wav », soundingoffagain, freesound.org/s/150981
+cle-voiture.mp3 : « Miscjdr_ Car Alarm remote clicks locks and beep medium distance.wav », jdr3productions, freesound.org/s/396137
+demarrage.mp3 : « Car_Start_Drive_2.wav », Duesenbert, freesound.org/s/404431
+gros-moteur.mp3 : « auto1.wav », escortmarius, freesound.org/s/141269
+moto.mp3 : « KawasakiZX6RStart.wav », Sclolex, freesound.org/s/211668
+helico.mp3 : « Helicopter Flyover », doctor567, freesound.org/s/161579
+train-vapeur.mp3 : « steam-train-whistle.wav », gadzooks, freesound.org/s/188240
+metro.mp3 : « Tube Underground Train Stopping and Opening », bass-95, freesound.org/s/341271
+bombe.mp3 : « Spray Can Rattle 170428_1483.wav », megashroom, freesound.org/s/390334
+pas.mp3 : « Footsteps on Concrete.mp3 », harrietniamh, freesound.org/s/219673
+course.mp3 : « Running on concrete.WAV », 14FPanskaBubik_Lukas, freesound.org/s/418545
+talons.mp3 : « female-foot-run-walk-marble.wav », ragamuffin, freesound.org/s/118984
+basket.mp3 : « Outdoor Basketball Shot.wav », fattirewhitey, freesound.org/s/381410
+velo.mp3 : « 20131210_Small bike bell_ZoomH2nXY.wav », Soundscape_Leuphana, freesound.org/s/210270
+interphone.mp3 : « door_buzzzzer.aif », scarfield, freesound.org/s/52004
+ascenseur.mp3 : « elevator bell doors.wav », cognito perceptu, freesound.org/s/18768
+coup-feu.mp3 : « Gunshot open area .wav », BlacklightKabuki, freesound.org/s/368805
+pompe.mp3 : « Distant shotgun 1.wav », moosegravy, freesound.org/s/431822
+tir-stand.mp3 : « FN SCAR-H 7.62x51mm NATO Rifle », AugustSandberg, freesound.org/s/231245
+fusil-loin.mp3 : « Very distant shot.wav », moosegravy, freesound.org/s/431828
+rafale.mp3 : « M16 gun 3 round burst », lensflare8642, freesound.org/s/145206
+rafales.mp3 : « M16A2 firing 3 single rounds, 2x burst », vabadus, freesound.org/s/151075
+chargeur.mp3 : « shot and reload », deathnsorrow, freesound.org/s/149177
+douilles.mp3 : « bullet shells - linearly 01.wav », Anthousai, freesound.org/s/337235
+douille.mp3 : « bullet shells - single - consolidated.wav », Anthousai, freesound.org/s/337233
+couteau.mp3 : « knife sharpen - slow 03.wav », Anthousai, freesound.org/s/336587
+epees.mp3 : « Sword_Clash (22).wav », JohnBuhr, freesound.org/s/326838
+briquet.mp3 : « cigarette lighter », joerschsb, freesound.org/s/262913
+zippo.mp3 : « zippo1.wav », 13FPanska_Kolar_Jan, freesound.org/s/378644
+allumette.mp3 : « match-strike-2.aif », toefur, freesound.org/s/288936
+glacons.mp3 : « Ice Cubes Dropped in a Glass.aif », ftpalad, freesound.org/s/119917
+glacons-verre.mp3 : « Ice Cubes Glass Shake 01.wav », Glitchedtones, freesound.org/s/380285
+trinquer.mp3 : « Glassding44.wav », ahill86, freesound.org/s/206157
+champagne.mp3 : « Cork pop.wav », mfearnley, freesound.org/s/434143
+bouteille.mp3 : « open_bottle_gas_2.wav », joseph.larralde, freesound.org/s/405432
+canette.mp3 : « Beer Can Crush 02.wav », Glitchedtones, freesound.org/s/322429
+verser.mp3 : « Drink pour.wav », mfearnley, freesound.org/s/434144
+concert.mp3 : « Crowd cheer.wav », BeeProductive, freesound.org/s/430046
+concert-hongrie.mp3 : « Medium crowd cheering 01 », misjoc, freesound.org/s/400587
+applaudissements.mp3 : « Applause 7.mp3 », FunWithSound, freesound.org/s/381361
+stade.mp3 : « Scored Basket at a Basketball Game », phillyfan972, freesound.org/s/412162
+oooh.mp3 : « Crowd Oooh.wav », Adam_N, freesound.org/s/324890
+huees.mp3 : « Boo 1 very angry.wav », jayfrosting, freesound.org/s/333391
+corne.mp3 : « airhorn-short.wav », guitarguy1985, freesound.org/s/68999
+cri-joie.mp3 : « Euphoric man/boy yell », joseppujol, freesound.org/s/221548
+artifices-loin.mp3 : « Shells1.mp3 », Mr Sensible, freesound.org/s/14742
+rire-homme.mp3 : « Male Laughter.wav », Eneasz, freesound.org/s/119459
+rire-femme.mp3 : « Female Genuine Laughter », MadamVicious, freesound.org/s/238638
+rire-mechant.mp3 : « evil laugh 1.aiff », benjaminharveydesign, freesound.org/s/315923
+rire-mechant-2.mp3 : « evil laugh 8.aiff », benjaminharveydesign, freesound.org/s/315939
+ricanement.mp3 : « Male Dark/Evil Chuckle », cacti225, freesound.org/s/405613
+petit-rire.mp3 : « child giggle », RaspberryTickle, freesound.org/s/203230
+rires-public.mp3 : « Audience_Laughing48.wav », Alcappuccino, freesound.org/s/262978
+cri-femme.mp3 : « pandoramachineannalisaloefflerscreams_02.flac », pushkin, freesound.org/s/241592
+cri-homme.mp3 : « Scream.wav », FngerSounds, freesound.org/s/249791
+chuchotement.mp3 : « Four_Voices_Whispering_3.wav », geoneo0, freesound.org/s/193810
+soupir.mp3 : « satisfiedSigh.wav », garynoden, freesound.org/s/334061
+respiration.mp3 : « 5_Heavy_Breath.wav », mariiao2, freesound.org/s/238495
+zombie.mp3 : « zombie breath », derjuli, freesound.org/s/426229
+toux.mp3 : « Man Coughing », ckvoiceover, freesound.org/s/401334
+eternuement.mp3 : « Sneeze; male_1-2.aif », domrodrig, freesound.org/s/119102
+pleurs.mp3 : « Girl Crying.wav », thatkellytrna, freesound.org/s/425776
+bebe.mp3 : « baby cry.mp3 », mariiao2, freesound.org/s/240372
+choeur.mp3 : « Choir of Voices - Single Chord », bone666138, freesound.org/s/274121
+doigts.mp3 : « Real Snap 11.wav », lafashion, freesound.org/s/361744
+mains.mp3 : « clap.wav », Kyanite_, freesound.org/s/432910
+mains-foule.mp3 : « 01 small group clapping - theatre XY mics.wav », gladkiy, freesound.org/s/347033
+gorgee.mp3 : « Taking a sip 2 », chrillz3r, freesound.org/s/336541
+telephone.mp3 : « Telephone ring_mono_near.wav », _stubb, freesound.org/s/406235
+cadran.mp3 : « Rotary 1 through 6_near_mono.wav », _stubb, freesound.org/s/406231
+vibreur.mp3 : « Phone vibrate-GAIN_02.wav », Handfan, freesound.org/s/71234
+touches-tel.mp3 : « cell phone dial 0-9_bip.wav », muses212, freesound.org/s/76927
+tonalite.mp3 : « Dial tone », chrillz3r, freesound.org/s/360480
+raccrocher.mp3 : « Phone Hang Up Hard.MP3 », FunWithSound, freesound.org/s/361154
+interferences.mp3 : « Cell Phone Interference Noise 2.wav », RutgerMuller, freesound.org/s/50700
+modem.mp3 : « modem_dial.wav », 0ktober, freesound.org/s/188828
+clavier.mp3 : « Typing on keyboard.mp3 », DigPro120, freesound.org/s/395239
+clic.mp3 : « Click », michorvath, freesound.org/s/414763
+machine-ecrire.mp3 : « Longest Sound Typewriter », fellwell5, freesound.org/s/170548
+photo.mp3 : « Camera Shutter.aif », ftpalad, freesound.org/s/119903
+photo-vieux.mp3 : « Kodak_instamatic_camera.wav », JarAxe, freesound.org/s/171739
+pellicule.mp3 : « pentax me - film wind 03.wav », Anthousai, freesound.org/s/337178
+imprimante.mp3 : « 20131119_Receipt printer at checkout_ZoomH6YX.wav », Soundscape_Leuphana, freesound.org/s/210094
+horloge.mp3 : « Clock OWI.wav », miekyj, freesound.org/s/326458
+reveil.mp3 : « Old alarm clock (ticking and ringing) », PlayPauseAndRewind, freesound.org/s/132340
+minuterie.mp3 : « microwave ding.wav », Reitanna, freesound.org/s/264152
+interrupteur.mp3 : « pressing a light toggle switch », hintringer, freesound.org/s/249931
+cliquet.mp3 : « toy ratchet.wav », monotraum, freesound.org/s/376195
+alarme.mp3 : « Fire Alarm 01.wav », totalcult, freesound.org/s/388709
+ceinture.mp3 : « Odepnuti pasu v aute.wav », 13FPanska_Stewart_Gerron, freesound.org/s/379037
+visseuse.mp3 : « Drilling.mp3 », Yin_Yang_Jake007, freesound.org/s/415199
+tronconneuse.mp3 : « Chainsaw_cutting trees.wav », Jedo, freesound.org/s/396464
+marteau.mp3 : « hammer pounding on wood.wav », Ryujin95, freesound.org/s/394891
+scie.mp3 : « sawing of wood sound effect.wav », greggace, freesound.org/s/118031
+loup.mp3 : « Howl_Echo.wav », taure, freesound.org/s/380156
+chien.mp3 : « Dog_Bark_Agressive.wav », ivolipa, freesound.org/s/332176
+chien-enerve.mp3 : « Mad_Barking_Dog.wav », ivolipa, freesound.org/s/328728
+grognement.mp3 : « Dog Shih Tzu Growling 06.wav », Glitchedtones, freesound.org/s/372533
+chat.mp3 : « cat meowing », nekoninja, freesound.org/s/414042
+chat-colere.mp3 : « angry cat.wav », urmumsacow, freesound.org/s/49784
+ronron.mp3 : « Cat Purr.wav », CapsLok, freesound.org/s/254080
+lion.mp3 : « Lions two.mp3 », Bidone, freesound.org/s/69571
+corbeau.mp3 : « Raven call.wav », dauser, freesound.org/s/328846
+chouette.mp3 : « KäuzchenElte(Cut).wav », eltenjohn, freesound.org/s/71666
+mouettes.mp3 : « sea gulls.wav », Snapper4298, freesound.org/s/166703
+coq.mp3 : « Cock a doodle doo.wav », Mrthenoronha, freesound.org/s/371216
+cheval.mp3 : « horse's whinny », Kubuzz, freesound.org/s/347036
+galop.mp3 : « Horse Clip Clopping Downhill (stereo) », swiftoid, freesound.org/s/182504
+mouche.mp3 : « trapped fly.wav », cognito perceptu, freesound.org/s/278985
+abeille.mp3 : « bee dynamik fly », Jaturo, freesound.org/s/197177
+grenouille.mp3 : « Frogs on river. », gerainsan, freesound.org/s/348266
+vache.mp3 : « Cow - Moan 2 - 96kHz.wav », JarredGibb, freesound.org/s/233146
+mouton.mp3 : « baby lamb calling his mother2.WAV », EduFigg, freesound.org/s/266688
+oiseau.mp3 : « Birds Chirping 01 - Down small park lane », swiftoid, freesound.org/s/182503
+pluie.mp3 : « Rain_01.wav », Q.K., freesound.org/s/56306
+pluie-vitre.mp3 : « Rain on open window », rippinclaws, freesound.org/s/369398
+orage.mp3 : « Thunder.  Medium thunder recorded from the 11th floor-.wav », crazyadamos, freesound.org/s/427551
+grondement.mp3 : « Distant Thunder.wav », sarson, freesound.org/s/195522
+vent.mp3 : « wind.wav », pieltain, freesound.org/s/250653
+vagues.mp3 : « Sound of the sea », joanaseabra, freesound.org/s/424870
+ruisseau.mp3 : « Porlande Vattendrag Närbild.MP3 », gunneras, freesound.org/s/191234
+cheminee.mp3 : « wood fire 1 », TimBahrij, freesound.org/s/191579
+foret.mp3 : « Coconino Forest.wav », mffm, freesound.org/s/235958
+nuit.mp3 : « Cricket.wav », cydon, freesound.org/s/268866
+cigales.mp3 : « Cicada 1 euroblues.wav », euroblues, freesound.org/s/20062
+cafe.mp3 : « people talking at bar », andrebola, freesound.org/s/347537
+foule.mp3 : « chattering crowd.wav », cognito perceptu, freesound.org/s/266191
+ville.mp3 : « 120308_TimesSquareOp02.wav », blaukreuz, freesound.org/s/212194
+circulation.mp3 : « traffic pass by close.wav », memuse, freesound.org/s/280204
+autoroute.mp3 : « Freeway Traffic », cliftonmcarlson, freesound.org/s/251960
+dans-metro.mp3 : « Inside Jubilee Line Tube Train, London », bass-95, freesound.org/s/341275
+dans-train.mp3 : « inside_train.aif », joseph.larralde, freesound.org/s/352418
+dans-avion.mp3 : « Inside Airplane.wav », Mrthenoronha, freesound.org/s/418385
+ecole.mp3 : « playground 1.wav », cognito perceptu, freesound.org/s/61503
+aquarium.mp3 : « bubbles 3 plastic cup.wav », cognito perceptu, freesound.org/s/139767
+ventilateur.mp3 : « fan 01.wav », Anthousai, freesound.org/s/398820
+vinyle.mp3 : « Vinyl Lead-In Groove 01.flac », Groschi, freesound.org/s/423890
+fin-disque.mp3 : « Record End Crackle_01.wav », mikala_oidua, freesound.org/s/346816
+craquements.mp3 : « hisscrackle.wav », kfractal, freesound.org/s/87078
+village.mp3 : « church bell.WAV », DisasterServices, freesound.org/s/252789
+eglise.mp3 : « campana.wav », extrafonia, freesound.org/s/321628
+carillon-vent.mp3 : « Windchime soft », Vendarro, freesound.org/s/399538
+clochette.mp3 : « Old Style Door Bell.flac », laft2k, freesound.org/s/397621
+cloche-ecole.mp3 : « b13.ogg », danarobinsondesignsgmailcom, freesound.org/s/377648
+cloche-vache.mp3 : « Cowbell of God Tube Lower 028.wav », Suicidity, freesound.org/s/90563
+cloche-tibet.mp3 : « Bright Tibetan Bell Ding B Note - cleaner », isteak, freesound.org/s/346328
+bol.mp3 : « Singing Bowl_23042017 01 [RAW] », cabled_mess, freesound.org/s/389524
+verre-chante.mp3 : « ANI - Wine glass - Rubbing 1a », ani_music, freesound.org/s/198403
+boite-musique.mp3 : « music box - wind up 01.wav », Anthousai, freesound.org/s/336608
+harpe-note.mp3 : « Harp Short 16.wav », luckylittleraven, freesound.org/s/415453
+harpe.mp3 : « Harp Melodic Wild Run Down.wav », luckylittleraven, freesound.org/s/415440
+glockenspiel.mp3 : « Glockenspiel - F#5 (glock_medium_G5.wav) », Samulis, freesound.org/s/373368
+marimba.mp3 : « G#2 soft.wav », stamperadam, freesound.org/s/96105
+piano-grave.mp3 : « Manthey-A0.WAV », Meg, freesound.org/s/83114
+trompette.mp3 : « Trumpet - straight mute sustain - C4 (Sum_SHTrumpet_straightM-sus_C3_v1_rr1.wav) », Samulis, freesound.org/s/374130
+saxo.mp3 : « Saxophone in Yoyogi park. », macdaddyno1, freesound.org/s/320070
+flute.mp3 : « bamboo flute », iluppai, freesound.org/s/148845
+pizzicato.mp3 : « Solo Violin - pizzicato - C4 (LLVln_Pizz_C4_p_RR1.wav) », Samulis, freesound.org/s/373868
+violoncelle.mp3 : « cello-D2.wav », xserra, freesound.org/s/257996
+orgue.mp3 : « Pipe Organ C3 note », jebb, freesound.org/s/205570
+accordeon.mp3 : « accordion theme », fchemotti, freesound.org/s/255223
+harmonica.mp3 : « Harmonica_Riff.wav », georgisound, freesound.org/s/369292
+guitare.mp3 : « d_flat_minor_chord.wav », UncleSigmund, freesound.org/s/30170
+ukulele.mp3 : « 9.aif », heiskr, freesound.org/s/81482
+sitar.mp3 : « Sitar 02.wav », zgump, freesound.org/s/87436
+didgeridoo.mp3 : « Didgeridoo », dethrok, freesound.org/s/272165
+tambourin.mp3 : « Headless tambourine 02 », cabled_mess, freesound.org/s/352293
+maracas.mp3 : « Maraca Hit 1 », juancamiloorjuela, freesound.org/s/204649
+tabla.mp3 : « Da_Test08.wav », subodh3012, freesound.org/s/345577
+djembe.mp3 : « found djembe 2.wav », apinasaundi, freesound.org/s/405701
+sonnette.mp3 : « DoorBell6.wav », FrogPrince79, freesound.org/s/203947
+hotel.mp3 : « service bell ring », AlaskaRobotics, freesound.org/s/221515
+porte-grince.mp3 : « Wooden Door Squeaking Short 2.aif », RutgerMuller, freesound.org/s/104098
+porte-ferme.mp3 : « Loud Door Close.wav », VeronicaStratton, freesound.org/s/388490
+toc-toc.mp3 : « Tür klopfen 04.WAV », mark646, freesound.org/s/209220
+porte-cle.mp3 : « Door opening; unlocking_1-2.aif », domrodrig, freesound.org/s/119077
+tiroir.mp3 : « Drawer Open and Close », RoivasUGO, freesound.org/s/231455
+goutte.mp3 : « drops in a glass.WAV », Millavsb, freesound.org/s/197871
+bulle.mp3 : « Bubble bursting, popping », ianslattery, freesound.org/s/168861
+gouttes.mp3 : « Dripping Faucet 3 », derjuli, freesound.org/s/418016
+robinet.mp3 : « Faucet In Sink », mhtaylor67, freesound.org/s/126040
+chasse.mp3 : « Flushing toilet.wav », Sami_Kullström, freesound.org/s/388791
+ciseaux.mp3 : « Scissors.wav », gideonstar, freesound.org/s/143989
+papier.mp3 : « crumpled papers.wav », victoriarey91, freesound.org/s/152992
+crayon.mp3 : « Signature Writing Pencil », yzhamua, freesound.org/s/134059
+couverts.mp3 : « dropping a fork_1-2.aif », acrober, freesound.org/s/86141
+friture.mp3 : « BACON FRYING SIZZLE POP.wav », applauseav, freesound.org/s/239639
+croquer.mp3 : « Bite potato chips », sammy214, freesound.org/s/316926
+neige.mp3 : « walking in the deep snow », 13F_Panska_Petruzelova_Anna, freesound.org/s/379212
+feuilles.mp3 : « CrunchingThroughLeaves.wav », ahill86, freesound.org/s/207125
+escaliers.mp3 : « Walking up Stairs in a Block of Flats », Mochni, freesound.org/s/365220
+chaise.mp3 : « Squeaky Chair 2 - multiple squeaks.mp3 », antwash, freesound.org/s/118570
+cartes.mp3 : « Shuffling cards.wav », Chubbers1995, freesound.org/s/344646

@@ -2,7 +2,7 @@
 import * as moteur from './moteur.js';
 import { INSTRUMENTS as COUPS } from './batterie.js';
 import { INSTRUMENTS as JEUX, FAMILLES, instrumentDe, notesDe } from './instruments.js';
-import { BRUITS } from './bruitages.js';
+import { VRAIS, garder } from './vraisSons.js';
 import { lister, retirer } from './echantillons.js';
 import { boutonImport, enregistrer } from './mesSons.js';
 import * as stockage from './stockage.js';
@@ -154,9 +154,10 @@ export function creerAtelier(app) { // app : ce que l'application prête (pannea
   function choixSon(c, depart, choisir, rouvrir) { // batterie, instruments, sons de l'utilisateur ou bruitages
     let mes = null, genre = depart?.son ? 'son' : depart?.type || 'coup', fam = genre === 'son' ? (depart.type === 'jeu' ? 'notes' : 'coup') : genre === 'jeu' ? instrumentDe(depart.instrument).famille : depart?.kit || 'trap', pris = null; const d = el('div', 'choix-son'); c.append(d);
     const montrer = () => {
-      d.textContent = ''; const g = el('div', 'onglets'); for (const [t, nom, f] of [['coup', 'Batterie', 'trap'], ['jeu', 'Instruments', FAMILLES[0]], ['son', 'Mes sons', 'coup'], ['fx', 'Bruits', Object.keys(BRUITS)[0]]]) { const b = el('button', '', nom); b.setAttribute('aria-selected', t === genre); b.onclick = () => { genre = t; fam = f; montrer(); }; g.append(b); } d.append(g);
-      const f = el('div', 'puces'), s = el('div', 'styles'); d.append(f, s); if (genre === 'son') return pageMesSons(d, f, s); const fams = genre === 'coup' ? KITS : (genre === 'jeu' ? FAMILLES : Object.keys(BRUITS)).map(x => [x, x]); for (const [nom, v] of fams) puce(f, nom, v === fam, () => { fam = v; montrer(); });
-      const sons = genre === 'coup' ? COUPS.map(([q, nom]) => [nom, { type: 'coup', kit: fam, quoi: q }]) : genre === 'jeu' ? Object.keys(JEUX).filter(j => JEUX[j].famille === fam).map(j => [j, { type: 'jeu', instrument: j }]) : Object.keys(BRUITS[fam]).map(q => [q, { type: 'fx', kit: fam, quoi: q }]);
+      if (genre === 'fx' && !VRAIS[fam]) fam = Object.keys(VRAIS)[0]; // un ancien bruit, d'un rayon qui n'existe plus
+      d.textContent = ''; const g = el('div', 'onglets'); for (const [t, nom, f] of [['coup', 'Batterie', 'trap'], ['jeu', 'Instruments', FAMILLES[0]], ['son', 'Mes sons', 'coup'], ['fx', 'Bruits', Object.keys(VRAIS)[0]]]) { const b = el('button', '', nom); b.setAttribute('aria-selected', t === genre); b.onclick = () => { genre = t; fam = f; montrer(); }; g.append(b); } d.append(g);
+      const f = el('div', 'puces'), s = el('div', 'styles'); d.append(f, s); if (genre === 'son') return pageMesSons(d, f, s); const fams = genre === 'coup' ? KITS : (genre === 'jeu' ? FAMILLES : Object.keys(VRAIS)).map(x => [x, x]); for (const [nom, v] of fams) puce(f, nom, v === fam, () => { fam = v; montrer(); });
+      const sons = genre === 'coup' ? COUPS.map(([q, nom]) => [nom, { type: 'coup', kit: fam, quoi: q }]) : genre === 'jeu' ? Object.keys(JEUX).filter(j => JEUX[j].famille === fam).map(j => [j, { type: 'jeu', instrument: j }]) : Object.entries(VRAIS[fam]).filter(([, [f]]) => f !== 'caisse').map(([q, [f]]) => [q, { type: 'fx', kit: fam, quoi: f }]); if (genre === 'fx') garder(fam);
       for (const [nom, v] of sons) puce(s, nom, JSON.stringify(v) === JSON.stringify(pris), () => { pris = v; essayer(v); for (const b of s.children) b.setAttribute('aria-pressed', b.textContent === nom); choisir(nom, v); });
     };
     const valeur = s => (fam === 'notes' ? { type: 'jeu', instrument: 'Mon son', son: s.id, base: s.base } : { type: 'son', son: s.id });

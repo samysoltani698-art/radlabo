@@ -10,8 +10,8 @@ import { ENVIES } from './pupitre.js';
 import { MIXAGES } from './mixages.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
 import { creerInge } from './ingePanneau.js';
-import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
-import { VRAIS, vraiSon, voixEnvers, garder } from './vraisSons.js';
+import { enWav } from './bruitages.js';
+import { VRAIS, ANNONCES, vraiSon, voixEnvers, garder } from './vraisSons.js';
 import { Souci } from './serveur.js';
 import { RYTHMES, INSTRUMENTS, creerMotif, dureeBoucle, fabriquer, essayer, etirer } from './batterie.js';
 import { prefs, changer, oublier, COULEURS } from './preferences.js';
@@ -1094,14 +1094,14 @@ function panneauFondu(id) {
   bord('Début du morceau', DEBUTS, 'entree', 'styleE', debut);
   bord('Fin du morceau', FINS, 'sortie', 'styleS', fin);
   if (!c.p.bruit) {
-    titre('Annoncer ce morceau'); texte(corps, 'De vrais sons, calés pile sur le début. Le nouveau remplace l\'ancien.'); garder();
+    titre('Annoncer ce morceau'); texte(corps, 'De vrais sons, calés pile sur le début. Le nouveau remplace l\'ancien.'); garder(...ANNONCES);
     const zone = document.createElement('div'); zone.className = 'annonces'; corps.append(zone);
     const choisir = async (nom, faire) => {
       const o = ici(); if (!o || occupe) return; const t = o.m.debut - (o.p.ajust || 0), marquer = () => { const a = annonceDe(id, t); for (const b of zone.querySelectorAll('button')) b.setAttribute('aria-pressed', a ? b.textContent === a.m.annonce?.nom : b.textContent === 'Aucun'); }; pause();
       if (!faire) { if (retirerAnnonces(id, t)) apresMontage(); marquer(); return; }
       if (await poserSon(nom, () => faire(o), t, id)) { marquer(); moteur.allerA(Math.max(0, t - 3.5)); lire(); dire(`${nom} ajouté.`, 3000, ['Annuler', () => { pause(); annuler(); marquer(); }]); }
     };
-    const t0 = c.m.debut - (c.p.ajust || 0), deja = annonceDe(id, t0), rangs = [['', { 'Aucun': null, ...(chante(c.p) ? { 'Ta voix à l\'envers': o => voixEnvers(sons.get(o.m.son).tampon, o.m.decalage, o.m.duree) } : {}) }], ...Object.entries(VRAIS).map(([r, l]) => [r, Object.fromEntries(Object.keys(l).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]))])];
+    const t0 = c.m.debut - (c.p.ajust || 0), deja = annonceDe(id, t0), rangs = [['', { 'Aucun': null, ...(chante(c.p) ? { 'Ta voix à l\'envers': o => voixEnvers(sons.get(o.m.son).tampon, o.m.decalage, o.m.duree) } : {}) }], ...ANNONCES.map(r => [r, Object.fromEntries(Object.keys(VRAIS[r]).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]))])];
     for (const [r, l] of rangs) { if (r) { const h = document.createElement('h4'); h.textContent = { 'Montées': 'Ça monte', 'Passages': 'Ça passe', 'Impacts': 'Ça tape' }[r]; zone.append(h); } puces(zone, Object.keys(l), deja ? deja.m.annonce?.nom : 'Aucun', n => choisir(n, l[n])); }
   }
 }
@@ -1835,12 +1835,12 @@ const REGLAGES = [
   ['Hauteur et robots', [['hauteur', 'Hauteur', -12, 12, demiTons], ['octaveBas', 'Voix grave ajoutée', 0, 100, pc], ['octaveHaut', 'Voix aiguë ajoutée', 0, 100, pc], ['quinte', 'Harmonie ajoutée', 0, 100, pc], ['robot', 'Robot', 0, 100, pc], ['metal', 'Métal', 0, 100, pc], ['note', 'Note du robot', 40, 400, v => v + ' Hz']]],
 ];
 let groupesOuverts = new Set(['Ambiance']);
+const simple = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\$/g, 's').replace(/œ/g, 'oe').replace(/[^a-z0-9]/g, '');
 function reglageEffets(p, corps) {
   const rayons = rayonsDe(p), trouver = e => rayons.flatMap(([r, l]) => Object.entries(l).map(([n, s]) => [r, n, s])).filter(([, , s]) => pareils(regles(s, projet.tempo), e));
   const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (cordeDe(p) && !dernierRayon.startsWith('Amplis') ? `Amplis ${cordeDe(p)}` : ''); rayon ||= (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
   const curseurs = {}, suivis = [];
   const cherche = document.createElement('input'); cherche.type = 'search'; cherche.className = 'cherche'; cherche.placeholder = chante(p) ? 'Chercher un artiste, un FX…' : 'Chercher un FX…'; cherche.setAttribute('aria-label', cherche.placeholder); cherche.enterKeyHint = 'search'; cherche.autocomplete = 'off'; corps.append(cherche);
-  const simple = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\$/g, 's').replace(/[^a-z0-9]/g, '');
   const rangee = puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; cherche.value = ''; remplir(); });
   cherche.oninput = () => remplir(); cherche.onkeydown = e => { if (e.key === 'Enter') cherche.blur(); };
   // Ce qui est affiché : un rayon, ou les résultats de la recherche dans tous les rayons. [nom, réglages, rayon]
@@ -2112,19 +2112,20 @@ $('boucles').onclick = $('mes-boucles').onclick = () => panneauBoucles(); $('ide
 
 /* ---------- bruitages ---------- */
 let rayonBruit = 'Montées';
-// Les vrais enregistrements d'abord, puis les sons électroniques fabriqués par calcul.
-const RAYONS_BRUITS = [...Object.keys(VRAIS), ...Object.keys(BRUITS).filter(r => !VRAIS[r]), 'Électroniques'], REMPLACES = Object.keys(BRUITS).filter(r => VRAIS[r]);
-const bruitsDe = r => (VRAIS[r] ? Object.keys(VRAIS[r]).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]) : (r === 'Électroniques' ? REMPLACES : [r]).flatMap(q => Object.keys(BRUITS[q]).map(n => [n, async () => ({ tampon: enTampon(fabriquerBruit(q, n), 44100), repere: 0 })])));
+const bruitsDe = r => Object.keys(VRAIS[r]).map(n => [n, () => vraiSon(r, n, grille()?.bpm), r]);
 function panneauBruits() {
   if (occupe) return;
-  const corps = ouvrirPanneau('Bruits'); moteur.reveiller().catch(() => {}); garder();
+  const corps = ouvrirPanneau('Bruits'); moteur.reveiller().catch(() => {});
   $('ecouter').hidden = !duree();
   texte(corps, `Touche pour écouter. <b>+</b> le pose à ${horloge(moteur.ou())}, là où est la tête de lecture.`);
-  puces(corps, RAYONS_BRUITS, rayonBruit, n => { rayonBruit = n; remplir(); });
+  const cherche = document.createElement('input'); cherche.type = 'search'; cherche.className = 'cherche'; cherche.placeholder = 'Chercher un bruit…'; cherche.setAttribute('aria-label', cherche.placeholder); cherche.enterKeyHint = 'search'; cherche.autocomplete = 'off'; corps.append(cherche);
+  cherche.oninput = () => remplir(); cherche.onkeydown = e => { if (e.key === 'Enter') cherche.blur(); };
+  puces(corps, Object.keys(VRAIS), rayonBruit, n => { rayonBruit = n; cherche.value = ''; remplir(); });
   const liste = document.createElement('div'); corps.append(liste);
   const remplir = () => {
-    liste.textContent = '';
-    for (const [nom, faire] of bruitsDe(rayonBruit)) {
+    const q = simple(cherche.value), l = q ? Object.keys(VRAIS).flatMap(bruitsDe).filter(([n, , r]) => simple(n).includes(q) || (q.length > 3 && simple(r).includes(q))) : bruitsDe(rayonBruit);
+    liste.textContent = ''; if (!q) garder(rayonBruit); if (!l.length) texte(liste, 'Aucun bruit à ce nom.');
+    for (const [nom, faire] of l) {
       const d = document.createElement('div'); d.className = 'projet bruit'; d.innerHTML = '<button class="ouvrir"><svg><use href="#i-play"/></svg><b></b></button><button class="plus"><svg><use href="#i-plus"/></svg></button>';
       d.querySelector('b').textContent = nom; d.querySelector('.ouvrir').setAttribute('aria-label', 'Écouter ' + nom); d.querySelector('.plus').setAttribute('aria-label', 'Ajouter ' + nom);
       d.querySelector('.ouvrir').onclick = async () => { if (moteur.joue()) pause(); try { await moteur.reveiller(); const s = await faire(); if ($('panneau').open) moteur.jouerApart(s.tampon); } catch { dire(SON_ABSENT); } };

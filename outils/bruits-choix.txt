@@ -1,0 +1,287 @@
+# nom|fichier|numéro du son sur freesound.org|durée max (s)|ce qui tombe sur l'instant visé (envers : le son est retourné)
+@Montées
+Moteur qui monte|moteur-monte|424865|5|pic
+Fusée qui siffle|fusee|121558|3|pic
+Grande inspiration|inspiration|169931|2|fin
+Bouilloire qui siffle|bouilloire|265017|5|fin
+Avion au décollage|decollage|219466|7|pic
+Chasseur au décollage|chasseur|276291|7|pic
+Piano à l'envers|piano-envers|83114|4|envers
+Guitare à l'envers|guitare-envers|60137|4|envers
+Verre à l'envers|verre-envers|115916|2.5|envers
+Tonnerre à l'envers|tonnerre-envers|240228|4.5|envers
+Cri à l'envers|cri-envers|241592|3|envers
+Cloche à l'envers|cloche-envers|321628|4|envers
+Explosion à l'envers|explosion-envers|413212|4|envers
+@Passages
+Voiture qui passe|voiture-passe|233471|5|pic
+Moto qui passe|moto-passe|405019|6|pic
+Bolide|bolide|14833|5|pic
+Avion qui passe|avion-passe|251962|7|pic
+Train qui passe|train-passe|380685|8|pic
+Skate qui passe|skate|341564|4|pic
+Coup d'épée|epee|395264|1|pic
+Coups d'épée|epees-air|380488|1.5|pic
+Bambou dans l'air|baton|59995|1|pic
+Barre dans l'air|barre|60006|1|pic
+Coup de fouet|fouet|394099|1.5|pic
+Flamme|flamme|386162|3|pic
+Battement d'ailes|ailes|120107|3|pic
+Rafale de vent|rafale-vent|379468|4|pic
+Vague qui passe|vague|392647|6|pic
+Dérapage|derapage|178889|4|attaque
+Papier déchiré|papier-dechire|90801|2|attaque
+Fermeture éclair|zip|125422|1.5|fin
+Velcro|velcro|125063|1.5|attaque
+Scotch arraché|scotch|378298|2|fin
+Porte automatique|porte-coulissante|128650|3|attaque
+Jet de vapeur|vapeur|174628|2|attaque
+@Impacts
+Explosion|explosion|95058|5|attaque
+Explosion lointaine|explosion-loin|264031|5|attaque
+Coup de tonnerre|tonnerre|361772|7|attaque
+Canon électrique|canon|162260|4|attaque
+Feu d'artifice|artifice|198337|4|attaque
+Gros pétard|gros-petard|413212|2.5|attaque
+Chapelet de pétards|petard|126566|3|attaque
+Verre brisé|verre-brise|320167|3|attaque
+Vitre qui explose|vitre|173604|3|attaque
+Tasse cassée|vaisselle|172000|3|attaque
+Glace brisée|glace|267573|2|attaque
+Enclume|enclume|386120|2|attaque
+Tuyau frappé|tuyau|369132|2|attaque
+Grosse porte en métal|porte-metal|406197|3|attaque
+Porte d'usine claquée|porte-usine|48980|2|attaque
+Portière|portiere|50698|1.5|attaque
+Bois qui casse|bois-casse|183453|2|attaque
+Coup sourd|coup-sourd|164585|1|attaque
+Chute au sol|chute|389665|1.5|attaque
+Couvercle de coffre|couvercle|369988|1|attaque
+Plongeon|plongeon|243519|3|attaque
+Rocher dans l'eau|rocher-eau|378262|2.5|attaque
+Ballon qui éclate|ballon|82121|1|attaque
+Chaînes jetées|chaines|386213|1|attaque
+@Argent
+Pièces qui tombent|pieces|391951|3|attaque
+Pièce qui tourne|piece-tourne|386452|4|attaque
+Pièce sur pièces|piece-sur-pieces|349280|1.5|attaque
+Pluie de pièces|pluie-pieces|363089|3.5|attaque
+Poignée de pièces|poignee-pieces|187144|3|attaque
+Caisse « ka-ching »|ka-ching|351304|3|attaque
+Caisse enregistreuse|caisse-enregistreuse|32904|3|attaque
+Monnaie de machine|monnaie-machine|242138|4|attaque
+Clés secouées|cles|235594|2.5|attaque
+Clés qui tombent|cles-tombent|51439|1.5|attaque
+Ouverture de serrure|serrure|422262|2.5|attaque
+@Rue
+Sirène de police|police|159753|7|attaque
+Police qui fonce|police-fonce|159750|7|attaque
+Cortège de police|police-passe|165166|9|pic
+Ambulance|ambulance|203720|7|attaque
+Camion de pompiers|pompiers|315758|7|attaque
+Mégaphone|megaphone|326074|4|attaque
+Klaxon|klaxon|83465|2|attaque
+Klaxon de bus|klaxon-bus|371450|3|attaque
+Klaxon de train|klaxon-train|278176|5|attaque
+Corne de paquebot|paquebot|352374|7|attaque
+Alarme de voiture|alarme-voiture|150981|6|attaque
+Bip de voiture|cle-voiture|396137|1.5|attaque
+Démarrage voiture|demarrage|404431|4|attaque
+Coups d'accélérateur|gros-moteur|141269|4|attaque
+Moto sportive|moto|211668|5|attaque
+Hélicoptère|helico|161579|9|pic
+Train à vapeur|train-vapeur|188240|5|attaque
+Métro qui s'arrête|metro|341271|10|attaque
+Bombe de peinture|bombe|390334|2.5|attaque
+Pas dans la rue|pas|219673|5|attaque
+Pas de course|course|418545|4|attaque
+Talons|talons|118984|4|attaque
+Ballon de basket|basket|381410|3|attaque
+Sonnette de vélo|velo|210270|1.5|attaque
+Buzzer de porte|interphone|52004|2|attaque
+Ascenseur|ascenseur|18768|4|attaque
+@Armes
+Coup de feu|coup-feu|368805|2.5|attaque
+Fusil de chasse|pompe|431822|2|attaque
+Tir au stand|tir-stand|231245|4|attaque
+Tir au loin|fusil-loin|431828|4|attaque
+Rafale|rafale|145206|1.5|attaque
+Tirs et rafales|rafales|151075|3|attaque
+Tir et rechargement|chargeur|149177|2.5|attaque
+Douilles qui tombent|douilles|337235|2|attaque
+Douille|douille|337233|1|attaque
+Lame aiguisée|couteau|336587|1.5|attaque
+Épées qui se croisent|epees|326838|1.5|attaque
+@Soirée
+Briquet|briquet|262913|1.5|attaque
+Zippo|zippo|378644|3|attaque
+Allumette|allumette|288936|3|attaque
+Glaçons dans le verre|glacons|119917|2.5|attaque
+Verre de glaçons|glacons-verre|380285|2.5|attaque
+Verre qui tinte|trinquer|206157|1.5|attaque
+Bouchon qui saute|champagne|434143|1.5|attaque
+Bouteille ouverte|bouteille|405432|1.5|attaque
+Canette écrasée|canette|322429|2|attaque
+Verre qu'on remplit|verser|434144|4|attaque
+Public en folie|concert|430046|7|attaque
+Concert|concert-hongrie|400587|7|attaque
+Applaudissements|applaudissements|381361|6|attaque
+Supporters|stade|412162|8|attaque
+« Oooh » de foule|oooh|324890|3|attaque
+Huées|huees|333391|3|attaque
+Corne|corne|68999|2.5|attaque
+Cri de joie|cri-joie|221548|2|attaque
+Grands feux d'artifice|artifices-loin|14742|9|attaque
+@Voix
+Rire d'homme|rire-homme|119459|3|attaque
+Rire de femme|rire-femme|238638|3|attaque
+Rire méchant|rire-mechant|315923|4|attaque
+Rire de méchant 2|rire-mechant-2|315939|4|attaque
+Ricanement sombre|ricanement|405613|3|attaque
+Petit rire|petit-rire|203230|2|attaque
+Rires du public|rires-public|262978|4|attaque
+Cri de femme|cri-femme|241592|3|attaque
+Cri d'homme|cri-homme|249791|2|attaque
+Chuchotements|chuchotement|193810|4|attaque
+Soupir|soupir|334061|2|attaque
+Respiration forte|respiration|238495|5|attaque
+Souffle de zombie|zombie|426229|5|attaque
+Toux|toux|401334|2|attaque
+Éternuement|eternuement|119102|1.5|attaque
+Pleurs|pleurs|425776|4|attaque
+Bébé|bebe|240372|2|attaque
+Chœur|choeur|274121|5|attaque
+Claquement de doigts|doigts|361744|0.8|attaque
+Claquement de mains|mains|432910|0.8|attaque
+Mains du public|mains-foule|347033|6|attaque
+Gorgée|gorgee|336541|2|attaque
+@Téléphone et machines
+Vieux téléphone|telephone|406235|4|attaque
+Cadran rotatif|cadran|406231|3|attaque
+Vibreur|vibreur|71234|2.5|attaque
+Touches de téléphone|touches-tel|76927|3|attaque
+Tonalité|tonalite|360480|4|attaque
+Raccrocher|raccrocher|361154|1.5|attaque
+Interférences|interferences|50700|4|attaque
+Modem|modem|188828|7|attaque
+Clavier|clavier|395239|4|attaque
+Clic|clic|414763|0.6|attaque
+Machine à écrire|machine-ecrire|170548|4|attaque
+Appareil photo|photo|119903|1|attaque
+Vieil appareil photo|photo-vieux|171739|1.5|attaque
+Pellicule|pellicule|337178|1.5|attaque
+Imprimante à tickets|imprimante|210094|4|attaque
+Grande horloge|horloge|326458|5|attaque
+Réveil|reveil|132340|4|attaque
+« Ding » du micro-ondes|minuterie|264152|2|attaque
+Interrupteur|interrupteur|249931|0.7|attaque
+Cliquet|cliquet|376195|2.5|attaque
+Alarme incendie|alarme|388709|5|attaque
+Ceinture de sécurité|ceinture|379037|1.5|attaque
+Perceuse|visseuse|415199|3|attaque
+Tronçonneuse|tronconneuse|396464|5|attaque
+Marteau|marteau|394891|3|attaque
+Scie|scie|118031|3|attaque
+@Animaux
+Hurlement de loup|loup|380156|5|attaque
+Chien qui aboie|chien|332176|2.5|attaque
+Chien énervé|chien-enerve|328728|3|attaque
+Chien qui grogne|grognement|372533|3|attaque
+Chat|chat|414042|1.5|attaque
+Chat en colère|chat-colere|49784|1.5|attaque
+Ronron|ronron|254080|5|attaque
+Lions|lion|69571|4|attaque
+Corbeau|corbeau|328846|2.5|attaque
+Chouette|chouette|71666|4|attaque
+Mouettes|mouettes|166703|5|attaque
+Coq|coq|371216|3|attaque
+Cheval|cheval|347036|3|attaque
+Sabots|galop|182504|5|attaque
+Mouche|mouche|278985|4|attaque
+Abeille|abeille|197177|4|attaque
+Grenouilles|grenouille|348266|3|attaque
+Vache|vache|233146|3|attaque
+Agneau|mouton|266688|2|attaque
+Oiseaux|oiseau|182503|5|attaque
+@Ambiances
+Pluie|pluie|56306|14|ambiance
+Pluie à la fenêtre|pluie-vitre|369398|14|ambiance
+Orage|orage|427551|16|ambiance
+Tonnerre au loin|grondement|195522|12|ambiance
+Vent|vent|250653|13|ambiance
+Vagues|vagues|424870|16|ambiance
+Ruisseau|ruisseau|191234|12|ambiance
+Feu de bois|cheminee|191579|14|ambiance
+Forêt|foret|235958|14|ambiance
+Grillons|nuit|268866|12|ambiance
+Cigales|cigales|20062|12|ambiance
+Bar|cafe|347537|14|ambiance
+Foule|foule|266191|14|ambiance
+Times Square|ville|212194|14|ambiance
+Circulation|circulation|280204|14|ambiance
+Autoroute|autoroute|251960|12|ambiance
+Dans le métro|dans-metro|341275|14|ambiance
+Dans le train|dans-train|352418|14|ambiance
+Dans l'avion|dans-avion|418385|12|ambiance
+Cour de récré|ecole|61503|14|ambiance
+Bulles dans l'eau|aquarium|139767|10|ambiance
+Ventilateur|ventilateur|398820|10|ambiance
+Vinyle qui craque|vinyle|423890|10|ambiance
+Fin de disque|fin-disque|346816|10|ambiance
+Souffle et craquements|craquements|87078|8|ambiance
+Cloches de village|village|252789|14|ambiance
+@Cloches et touches
+Cloche d'église|eglise|321628|6|attaque
+Carillon de vent|carillon-vent|399538|6|attaque
+Clochette|clochette|397621|2.5|attaque
+Cloche d'école|cloche-ecole|377648|4|attaque
+Cloche de vache|cloche-vache|90563|1|attaque
+Cloche tibétaine|cloche-tibet|346328|7|attaque
+Bol chantant|bol|389524|7|attaque
+Verre qui chante|verre-chante|198403|4|attaque
+Boîte à musique remontée|boite-musique|336608|4|attaque
+Notes de harpe|harpe-note|415453|3|attaque
+Glissade de harpe|harpe|415440|3|attaque
+Glockenspiel|glockenspiel|373368|2.5|attaque
+Xylophone|marimba|96105|2|attaque
+Piano grave|piano-grave|83114|6|attaque
+Trompette|trompette|374130|3|attaque
+Saxophone|saxo|320070|4|attaque
+Flûte en bambou|flute|148845|4|attaque
+Violon pincé|pizzicato|373868|1.5|attaque
+Violoncelle|violoncelle|257996|4|attaque
+Orgue d'église|orgue|205570|6|attaque
+Accordéon|accordeon|255223|4|attaque
+Harmonica|harmonica|369292|3|attaque
+Guitare grattée|guitare|30170|4|attaque
+Ukulélé|ukulele|81482|2|attaque
+Sitar|sitar|87436|2|attaque
+Didgeridoo|didgeridoo|272165|6|attaque
+Tambourin|tambourin|352293|1.5|attaque
+Maracas|maracas|204649|1|attaque
+Tabla|tabla|345577|1|attaque
+Djembé|djembe|405701|1.5|attaque
+Sonnette|sonnette|203947|3|attaque
+Sonnette d'hôtel|hotel|221515|2|attaque
+@Maison
+Porte qui grince|porte-grince|104098|4|attaque
+Porte qui se ferme|porte-ferme|388490|1.5|attaque
+Toc toc|toc-toc|209220|2|attaque
+Porte déverrouillée|porte-cle|119077|2.5|attaque
+Tiroir|tiroir|231455|2|attaque
+Goutte|goutte|197871|1|attaque
+Bulle|bulle|168861|1|attaque
+Robinet qui goutte|gouttes|418016|5|attaque
+Robinet|robinet|126040|4|attaque
+Chasse d'eau|chasse|388791|6|attaque
+Ciseaux|ciseaux|143989|2|attaque
+Papier froissé|papier|152992|2.5|attaque
+Crayon|crayon|134059|4|attaque
+Fourchette qui tombe|couverts|86141|1.5|attaque
+Friture|friture|239639|6|attaque
+Chips croquées|croquer|316926|1.5|attaque
+Pas dans la neige|neige|379212|4|attaque
+Feuilles mortes|feuilles|207125|4|attaque
+Escaliers|escaliers|365220|4|attaque
+Chaise qui grince|chaise|118570|2.5|attaque
+Cartes mélangées|cartes|344646|3|attaque
