@@ -8,6 +8,7 @@ import { RAYONS } from './presets.js';
 import { MASTERS, PLAT, RAYONS_MASTERS } from './maitre.js';
 import { MIXAGES } from './mixages.js';
 import { mixerPourMoi, mesurer, regler as reglerFinal } from './mixage.js';
+import { creerInge } from './ingePanneau.js';
 import { BRUITS, fabriquerBruit, enWav } from './bruitages.js';
 import { VRAIS, vraiSon, voixEnvers, garder } from './vraisSons.js';
 import { Souci } from './serveur.js';
@@ -2155,6 +2156,7 @@ function panneauMixage(fait) {
   if (occupe) return;
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
   const corps = ouvrirPanneau('Mixage'), m = projet.maitre; $('ecouter').hidden = false;
+  bouton(corps, 'Ingé son : qu\'est-ce qui cloche ?', 'inge', inge.ouvrir);
   if (fait) { const l = document.createElement('ul'); l.className = 'fait'; for (const f of fait) { const x = document.createElement('li'); x.textContent = f; l.append(x); } corps.append(l); }
   else if (!m) texte(corps, 'J\'écoute chaque piste, puis je règle les volumes, je nettoie la voix, je lui fais de la place dans la prod et je termine le son. Tes FX déjà choisis sont gardés.');
   if (avantMix && m) {
@@ -2191,10 +2193,10 @@ function panneauMixage(fait) {
   puces(ouF, Object.keys(RAYONS_MASTERS), rayonFin, montrerFinitions).setAttribute('aria-label', 'Rayons de finition'); montrerFinitions(rayonFin);
   texte(corps, m ? `Volume visé : ${String(MASTERS[m.style]?.cible).replace('-', '−')} LUFS. ${MASTERS[m.style]?.cible > -10 ? 'Très fort : les plateformes d\'écoute le baisseront.' : 'Un bon niveau pour partager ton morceau.'}` : 'La finition agit sur tout le morceau, à l\'écoute et à l\'export. Tu peux tout annuler avec la flèche.').className = 'aide';
 }
-function appliquerMix(changer) {
-  const j = moteur.joue(), t = moteur.ou(); moteur.arreter(); moteur.allerA(t); const fait = changer(); valider(); afficher(); panneauMixage(fait || undefined); if (j) lire();
+function appliquerMix(changer, suite = f => panneauMixage(f || undefined)) {
+  const j = moteur.joue(), t = moteur.ou(); moteur.arreter(); moteur.allerA(t); const fait = changer(); valider(); afficher(); suite(fait); if (j) lire();
 }
-async function travailler(corps, mot, faire) {
+async function travailler(corps, mot, faire, suite) { // suite : ce qui s'affiche après, le mixage sinon
   if (occupe) return;
   const j = moteur.joue(); pause(); occupe = true; garderEcran(true);
   corps.innerHTML = '<progress max="1" value="0.05"></progress>'; const etat = texte(corps, mot); etat.setAttribute('role', 'status'); $('ecouter').hidden = true; $('fermer').textContent = 'Annuler';
@@ -2204,8 +2206,12 @@ async function travailler(corps, mot, faire) {
   occupe = false; garderEcran(false); $('panneau').removeEventListener('close', stop);
   if (arret.oui) return dire('Annulé, rien n\'a changé.', 2000);
   if (rate || !fin) { $('panneau').close(); return dire('Le mixage n\'a pas marché. Ferme les autres applications et réessaie.', 5000); }
-  appliquerMix(fin); if (j) lire();
+  appliquerMix(fin, suite); if (j) lire();
 }
+const inge = creerInge({
+  ouvrirPanneau, bouton, texte, dire, travailler, projet: () => projet, sons, duree, duo: () => duo, nouvelId, max: PISTES_MAX, preparer: accorderTout,
+  ausculter: async (id, de, a) => { const s = await stockage.lire('sons', id); if (!s) return null; const t = await moteur.decoder(s.octets), x = t.getChannelData(0).slice(); return demander('ausculter', { x, taux: t.sampleRate, de, a }, [x.buffer]); },
+});
 const voixOuProd = p => (STYLES[p.genre] && !p.corde ? p.genre : 'prod');
 
 function reglageVolume(p, corps) {

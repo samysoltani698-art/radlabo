@@ -52,7 +52,7 @@ export function reperer(x, taux, de = 0, a = Infinity) {
       for (let q = Math.max(g, d - 10); q < d - 4; q++) if (e[q] - e[Math.max(0, q - 2)] > 12 && e[q] > niveau - 24) { garde.fill(1, Math.max(0, q - 1), d); break; } } // l'attaque d'un « t » ou d'un « k »
   }
   let compte = 0; for (let t = t0; t < t1;) { if (garde[t]) { t++; continue; } const s = t; while (t < t1 && !garde[t]) t++; let q = 0; for (let k = s; k < t; k++) if (e[k] > niveau - 32) q++; if (q > 12) compte++; }
-  return { garde, vib, v, f, h, T, niveau, compte, t0, t1 };
+  return { garde, vib, v, f, h, T, niveau, compte, t0, t1, e };
 }
 
 // Claquements de lèvres et de salive, même collés aux mots : un bruit de moins de 15 ms, dans plusieurs zones d'aigus à la fois,
