@@ -22,6 +22,7 @@ import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './c
 import { creerBoucles } from './boucles.js';
 import { creerIdees } from './idees.js';
 import { creerDuo } from './duo.js';
+import { creerPrises } from './prisesEcran.js';
 import { creerVisite } from './visite.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
@@ -871,7 +872,7 @@ function afficher() {
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
   const uneVoix = projet.pistes.some(chante);
-  $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre));
+  $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre)); $('prises').hidden = !!prise || !prises.visible();
   $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
@@ -2226,6 +2227,21 @@ function reglageVolume(p, corps) {
   };
 }
 
+/* ---------- meilleures prises ---------- */
+const prises = creerPrises({
+  projet: () => projet, sons, nouvelId, demander, dire, ouvrirPanneau, fermer: () => $('panneau').close(), bouton, texte, puces, horloge, pause,
+  aMoi: id => duo?.aMoi(id) ?? true, libre: () => !occupe && !prise && !jeu, seuls: () => moteur.ecouterSeuls(seuls), garder: garderMelange,
+});
+// Pose le mélange sous ses prises, qui deviennent muettes : une seule étape à annuler.
+function garderMelange(neuve, source) {
+  if (occupe || prise) return false; if (projet.pistes.length >= PISTES_MAX) { dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`); return false; }
+  for (const p of projet.pistes) if (source(p)) { p.muet = true; if (armee === p.id) armee = neuve.id; }
+  projet.pistes.splice(projet.pistes.findLastIndex(source) + 1, 0, neuve); valider(); afficher();
+  const pr = projet, fini = () => pr === projet && projet.pistes.includes(neuve) && dire('Mélange gardé. Tes prises sont muettes, rien n\'est effacé.', 6000, ['Annuler', annuler]);
+  if (neuve.accord || neuve.propre) { dire('Je règle ta voix…', 0); rafraichirAccord().then(fini); } else fini();
+  return true;
+}
+
 /* ---------- branchements ---------- */
 $('lecture').onclick = $('centre').onclick = basculer;
 $('logo').onclick = allerAccueil; $('console').onclick = panneauConsole;
@@ -2339,7 +2355,7 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
 $('accorder').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
-$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
+$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('prises').onclick = prises.panneau; $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
 /* les deux tiroirs du studio : ajouter un son, travailler la voix */
 function ouvrirTiroir(quoi) { if (occupe || prise) return; $('t-ajouter').hidden = quoi !== 'ajouter'; $('t-voix').hidden = quoi !== 'voix'; $('tiroir-titre').textContent = quoi === 'voix' ? 'Ma voix' : 'Ajouter au morceau'; $('tiroir').showModal(); }
 $('g-ajouter').onclick = () => ouvrirTiroir('ajouter'); $('g-voix').onclick = () => ouvrirTiroir('voix');
