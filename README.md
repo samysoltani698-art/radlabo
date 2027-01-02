@@ -20,6 +20,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/vraisSons.js`, `sons/`, `outils/bruits.py` : vrais bruitages enregistrés (domaine public, sources dans `sons/LISEZMOI.txt`)
 - `js/amplis.js` : amplis de guitare et de basse, leurs presets, préparation d'une vraie guitare enregistrée
 - `js/idees.js` : générateur d'idées (accords, basse, mélodie) ; `js/pile.js` : boucles jouées ensemble, bien calées
+- `js/prises.js` : meilleures prises (phrases, notes, mélange) ; `js/prisesEcran.js` : leur écran
 - `js/bruitages.js` : bruitages fabriqués par calcul
 - `js/export.js`, `js/export.worker.js` : export en MP3 et WAV
 - `js/autotune.js`, `js/tonalite.js`, `js/autotune.worker.js` : hauteur de la voix, correction, tonalité de la prod
@@ -36,7 +37,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/installation.js`, `sw.js` : installation, mode hors ligne, mises à jour
 
 ## Avant chaque mise en ligne
-1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs`, `etape13.mjs`, `etape14.mjs`, `etape15.mjs`, `etape16.mjs`, `etape17.mjs`, `etape18.mjs`, `etape19.mjs`, `etape20.mjs`, `etape21.mjs`, `etape22.mjs`, `etape23.mjs`, `etape24.mjs`, `etape25.mjs`, `etape26.mjs`, `etape27.mjs`, `etape28.mjs`, `etape29.mjs`, `etape30.mjs`, `etape31.mjs`, `etape32.mjs`, `etape33.mjs`, `etape34.mjs`, `etape35.mjs`, `etape36.mjs` et `serveur.mjs` (10, 11 et serveur demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
+1. `node tests/etape1.mjs`, puis `etape2.mjs`, `etape3.mjs`, `etape4.mjs`, `etape5.mjs`, `etape6.mjs`, `etape7.mjs`, `etape8.mjs` `etape9.mjs`, `etape10.mjs`, `etape11.mjs`, `etape13.mjs`, `etape14.mjs`, `etape15.mjs`, `etape16.mjs`, `etape17.mjs`, `etape18.mjs`, `etape19.mjs`, `etape20.mjs`, `etape21.mjs`, `etape22.mjs`, `etape23.mjs`, `etape24.mjs`, `etape25.mjs`, `etape26.mjs`, `etape27.mjs`, `etape28.mjs`, `etape29.mjs`, `etape30.mjs`, `etape31.mjs`, `etape32.mjs`, `etape33.mjs`, `etape34.mjs`, `etape35.mjs`, `etape36.mjs`, `etape38.mjs` et `serveur.mjs` (10, 11 et serveur demandent `npm i -g @electric-sql/pglite`) (Playwright et ffmpeg requis)
 2. Si un preset ou un effet a changé : `node outils/presets.mjs`, qui remet tous les presets au même volume
 3. `node outils/version.mjs`, sinon les appareils déjà installés ne verront pas la nouveauté
 

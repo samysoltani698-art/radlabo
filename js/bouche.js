@@ -1,5 +1,6 @@
 // Bruits de bouche : respirations, claquements de lèvres et de salive, air qui frappe le micro.
 // L'idée : une voix vibre (les cordes vocales), un souffle non. On garde ce qui vibre et les consonnes collées à un mot, on baisse le reste.
+const CLIC = 1.5;
 const PAS = .01; // une mesure toutes les 10 ms
 const dB = v => 10 * Math.log10(v + 1e-14), rang = (t, r) => { const s = Float32Array.from(t).sort(); return s[Math.min(s.length - 1, Math.floor(s.length * r))] || 0; };
 // Filtre du second degré (coupe-bas ou coupe-haut), appliqué à toute la prise.
@@ -54,21 +55,41 @@ export function reperer(x, taux, de = 0, a = Infinity) {
   return { garde, vib, v, f, h, T, niveau, compte, t0, t1 };
 }
 
-// Petits claquements pendant les mots : une pointe très brève dans l'aigu, que rien ne répète autour.
-function claquer(x, taux, r) {
-  const haut = filtre(x, taux, 'haut', 1900), m = Math.round(taux * .001), n = Math.floor(x.length / m), p = new Float32Array(n); let nb = 0; for (let i = 0; i < n; i++) { let s = 0; for (let j = i * m; j < (i + 1) * m; j++) s = Math.max(s, Math.abs(haut[j])); p[i] = s; }
-  for (let i = 20; i < n - 24; i++) {
-    const t = Math.floor(i * m / r.h); if (!r.vib[t] || !r.vib[Math.max(0, t - 3)] || !r.vib[Math.min(r.T - 1, t + 3)]) continue;
-    let autour = 0; for (let j = 5; j <= 17; j++) autour = Math.max(autour, p[i - j], p[i + 3 + j]); if (p[i] < autour * 2.6 || p[i] < 1e-4 || p[i] < p[i + 1]) continue;
-    const a = (i - 2) * m, b = (i + 7) * m, but = autour * .7; for (let j = a; j < b; j++) { const w = Math.min(1, (j - a) / m, (b - j) / m), g = Math.min(1, but / (p[Math.floor(j / m)] || 1)); x[j] -= haut[j] * (1 - g) * w; } nb++; i += 8;
+// Claquements de lèvres et de salive, même collés aux mots : un bruit de moins de 15 ms, dans plusieurs zones d'aigus à la fois,
+// plus fort que tout ce qui l'entoure. On ne le coupe pas : on le ramène au niveau de la voix d'à côté.
+const K = 256, KS = 64, KC = Float32Array.from({ length: K / 2 }, (_, i) => Math.cos(2 * Math.PI * i / K)), KI = Float32Array.from({ length: K / 2 }, (_, i) => Math.sin(2 * Math.PI * i / K)), KF = Float32Array.from({ length: K }, (_, i) => Math.sin(Math.PI * (i + .5) / K)), KR = Uint8Array.from({ length: K }, (_, i) => { let r = 0; for (let b = 0; b < 8; b++) if (i >> b & 1) r |= 128 >> b; return r; });
+function petite(re, im, sens) { // transformée de Fourier sur 5 ms
+  for (let i = 0; i < K; i++) { const j = KR[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let l = 2; l <= K; l <<= 1) { const m = l >> 1, p = K / l; for (let i = 0; i < K; i += l) for (let k = 0; k < m; k++) { const c = KC[k * p], s = -sens * KI[k * p], a = i + k, b = a + m, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
+}
+function claquer(x, taux, fort, r) { // fort : combien de fois plus fort que l'entourage pour être un claquement
+  const n = x.length, T = Math.floor((n - K) / KS), bords = [1300, 1800, 2400, 3100, 3900, 4800, 5900, 7200, 8800, 10800, 13500, 17000].map(f => Math.min(K / 2, Math.round(f * K / taux))), Z = bords.length - 1; if (T < 60) return 0;
+  const re = new Float32Array(K), im = new Float32Array(K), E = new Float32Array(T * Z), lire = t => { for (let i = 0; i < K; i++) { re[i] = x[t * KS + i] * KF[i]; im[i] = 0; } petite(re, im, 1); };
+  for (let t = 0; t < T; t++) { lire(t); for (let z = 0; z < Z; z++) { let s = 1e-9; for (let k = bords[z]; k < bords[z + 1]; k++) s += re[k] * re[k] + im[k] * im[k]; E[t * Z + z] = s; } }
+  const PRES = Math.round(.006 * taux / KS), LOIN = Math.round(.032 * taux / KS), rangs = new Float32Array(6);
+  // Hors des notes, pas de battement des cordes vocales à respecter : on compare à un entourage plus proche.
+  const COURT = Math.round(.016 * taux / KS), zone = new Uint8Array(T); for (let t = 0; t < T; t++) { const q = Math.min(r.T - 1, Math.floor((t * KS + K / 2) / r.h)); let pres = false; for (let j = 1; j <= 6; j++) if (r.vib[q + j]) pres = true; zone[t] = r.vib[q] ? 0 : pres ? 1 : 2; } // 1 : juste avant une note, peut-être un « t » ou un « k »
+  const cote = (t, z, sens) => { rangs.fill(0); const M = zone[t] ? 3 : 6, loin = zone[t] ? COURT : LOIN; for (let d = PRES; d <= loin; d++) { const u = t + d * sens; if (u < 0 || u >= T) break; const v = E[u * Z + z]; if (v <= rangs[M - 1]) continue; let q = M - 1; while (q && rangs[q - 1] < v) { rangs[q] = rangs[q - 1]; q--; } rangs[q] = v; } return rangs[M - 1]; }; // le 6e plus fort : un clic voisin ne trompe pas, une voix grave si
+  const G = new Float32Array(T * Z).fill(1), touche = new Uint8Array(T), f2 = fort * fort;
+  for (let t = 0; t < T; t++) { let nb = 0; for (let z = 0; z < Z; z++) { const e = E[t * Z + z]; if (e < 1e-7) continue; const a = cote(t, z, -1); if (e < a * f2) continue; const b = Math.max(a, cote(t, z, 1)); if (e < b * f2) continue; G[t * Z + z] = Math.max(zone[t] === 1 ? .35 : .03, Math.sqrt(b / e)); nb++; } touche[t] = nb >= 3 ? 1 : 0; }
+  const net = t => { let q = 0; for (let z = 0; z < Z; z++) if (G[t * Z + z] < .5) q++; return q >= 3; };
+  let compte = 0, change = false; const trop = Math.round(.019 * taux / KS), y = new Float32Array(n);
+  for (let t = 0; t < T;) {
+    if (!touche[t]) { t++; continue; } const s = t; while (t < T && (touche[t] || touche[t + 1])) t++; if (t - s > trop) continue; for (let u = s; u < t; u++) if (net(u)) { compte++; break; } change = true; // plus long : c'est une consonne. On ne compte que les clics bien nets
+    for (let u = Math.max(0, s - 2); u < Math.min(T, t + 2); u++) {
+      const o = u * Z; lire(u); let rien = true; for (let k = 0; k <= K / 2; k++) { let z = 0; while (z < Z && k >= bords[z + 1]) z++; let g = k < bords[0] || z >= Z ? 1 : G[o + z]; if (k >= bords[0] && g === 1 && z < Z) g = Math.min(1, Math.sqrt(Math.min(G[o + Math.max(0, z - 1)], G[o + Math.min(Z - 1, z + 1)]))); const c = 1 - g; if (c) rien = false; re[k] *= c; im[k] *= c; if (k && k < K / 2) { re[K - k] = re[k]; im[K - k] = -im[k]; } }
+      if (rien) continue; petite(re, im, -1); for (let i = 0; i < K; i++) y[u * KS + i] += re[i] / K * KF[i] / 2;
+    }
   }
-  return nb;
+  if (change) for (let i = 0; i < n; i++) x[i] -= y[i];
+  return compte;
 }
 
 // reste : ce qui reste d'un souffle, de 0 à 1. Renvoie une copie.
 export function nettoyerBouche(brut, taux, reste, de = 0, a = Infinity) {
   const x = Float32Array.from(brut), r = reperer(x, taux, de, a); if (!r) return { son: x, souffles: 0, claques: 0 };
-  const claques = claquer(x, taux, r), { garde, vib, f, h, T } = r, n = x.length;
+  const claques = claquer(x, taux, CLIC, r) + claquer(x, taux, CLIC, r), { // deux passages : le premier découvre les petits clics cachés derrière les gros
+     garde, vib, f, h, T } = r, n = x.length;
   // Sous la note chantée, il n'y a pas de voix : seulement l'air et les chocs. Le coupe-bas suit donc la note.
   const coupe = new Float32Array(T); let note = 0; { const l = []; for (let t = 0; t < T; t++) if (vib[t]) l.push(f[t]); note = rang(l, .5) || 150; }
   for (let t = 0, c = note * .7; t < T; t++) { const but = vib[t] ? Math.min(f[t], note * 1.5) * .72 : 190; c += (but - c) * (but < c ? .6 : .25); coupe[t] = Math.min(260, Math.max(60, c)); }

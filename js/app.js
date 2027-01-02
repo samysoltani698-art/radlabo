@@ -22,6 +22,7 @@ import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './c
 import { creerBoucles } from './boucles.js';
 import { creerIdees } from './idees.js';
 import { creerDuo } from './duo.js';
+import { creerPrises } from './prisesEcran.js';
 import { creerVisite } from './visite.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
 import { NOTES, GAMMES } from './autotune.js';
@@ -871,7 +872,7 @@ function afficher() {
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
   const uneVoix = projet.pistes.some(chante);
-  $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre));
+  $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre)); $('prises').hidden = !!prise || !prises.visible();
   $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
@@ -1742,7 +1743,7 @@ function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
       if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) p.propre = v; else delete p.propre; changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v === 'studio' ? 'J\'écoute ton micro et je corrige…' : v ? 'Je nettoie ta voix…' : '';
       if (!await rafraichirAccord() || moi !== tour || pr !== projet) return; const gains = tous.flatMap(p => p.morceaux.map(m => sons.get(m.son)?.propre?.gain)).filter(Number.isFinite), db = Math.round(Math.max(0, ...gains));
       const dits = q => [...new Set(tous.flatMap(p => p.morceaux.flatMap(m => sons.get(m.son)?.propre?.[q] || [])))], f = dits('fait').slice(0, 4), aide = dits('conseils')[0];
-      const total = q => [...new Set(tous.flatMap(p => p.morceaux.map(m => m.son)))].reduce((s, id) => s + (sons.get(id)?.propre?.[q] || 0), 0), pl = (n, un, des) => (n ? `${n} ${n > 1 ? des : un}` : ''), so = total('souffles'), cl = total('clics'), ote = [pl(so, 'respiration', 'respirations'), pl(cl, 'bruit de bouche', 'bruits de bouche')].filter(Boolean).join(' et '), enleve = ote && ote.replace(/^./, l => l.toUpperCase()) + ` ${v === 'doux' ? 'adouci' : 'enlevé'}${cl ? '' : 'e'}${so + cl > 1 ? 's' : ''}. `;
+      const total = q => [...new Set(tous.flatMap(p => p.morceaux.map(m => m.son)))].reduce((s, id) => s + (sons.get(id)?.propre?.[q] || 0), 0), pl = (n, un, des) => (n ? `${n} ${n > 1 ? des : un}` : ''), so = total('souffles'), cl = total('clics'), ote = [pl(so, 'respiration', 'respirations'), cl ? 'bruits de bouche' : ''].filter(Boolean).join(' et '), enleve = ote && ote.replace(/^./, l => l.toUpperCase()) + (cl ? ' atténués. ' : so > 1 ? ' atténuées. ' : ' atténuée. ');
       if (v === 'studio') { etat.textContent = enleve + (f.length ? f.join(', ').replace(/^./, l => l.toUpperCase()) : 'Voix nettoyée et régulière') + '. Tes prochaines prises aussi.'; if (aide) { const b = document.createElement('b'); b.textContent = ' Conseil : '; etat.append(b, aide); } montrer(); return; }
       etat.textContent = !v ? 'Tes prochaines prises ne seront plus nettoyées.' : enleve && db < 3 ? enleve + 'Tes prochaines prises seront nettoyées aussi.' : enleve + (db >= 3 ? `Bruit de fond baissé de ${db} dB. Tes prochaines prises seront nettoyées aussi.` : 'Ta prise était déjà propre. Tes prochaines prises seront nettoyées aussi.'); montrer();
     };
@@ -2226,6 +2227,21 @@ function reglageVolume(p, corps) {
   };
 }
 
+/* ---------- meilleures prises ---------- */
+const prises = creerPrises({
+  projet: () => projet, sons, nouvelId, demander, dire, ouvrirPanneau, fermer: () => $('panneau').close(), bouton, texte, puces, horloge, pause,
+  aMoi: id => duo?.aMoi(id) ?? true, libre: () => !occupe && !prise && !jeu, seuls: () => moteur.ecouterSeuls(seuls), garder: garderMelange,
+});
+// Pose le mélange sous ses prises, qui deviennent muettes : une seule étape à annuler.
+function garderMelange(neuve, source) {
+  if (occupe || prise) return false; if (projet.pistes.length >= PISTES_MAX) { dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`); return false; }
+  for (const p of projet.pistes) if (source(p)) { p.muet = true; if (armee === p.id) armee = neuve.id; }
+  projet.pistes.splice(projet.pistes.findLastIndex(source) + 1, 0, neuve); valider(); afficher();
+  const pr = projet, fini = () => pr === projet && projet.pistes.includes(neuve) && dire('Mélange gardé. Tes prises sont muettes, rien n\'est effacé.', 6000, ['Annuler', annuler]);
+  if (neuve.accord || neuve.propre) { dire('Je règle ta voix…', 0); rafraichirAccord().then(fini); } else fini();
+  return true;
+}
+
 /* ---------- branchements ---------- */
 $('lecture').onclick = $('centre').onclick = basculer;
 $('logo').onclick = allerAccueil; $('console').onclick = panneauConsole;
@@ -2339,7 +2355,7 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
 $('accorder').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
-$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
+$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('prises').onclick = prises.panneau; $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
 /* les deux tiroirs du studio : ajouter un son, travailler la voix */
 function ouvrirTiroir(quoi) { if (occupe || prise) return; $('t-ajouter').hidden = quoi !== 'ajouter'; $('t-voix').hidden = quoi !== 'voix'; $('tiroir-titre').textContent = quoi === 'voix' ? 'Ma voix' : 'Ajouter au morceau'; $('tiroir').showModal(); }
 $('g-ajouter').onclick = () => ouvrirTiroir('ajouter'); $('g-voix').onclick = () => ouvrirTiroir('voix');

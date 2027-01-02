@@ -3,6 +3,7 @@ import { suivre, corriger, voixExemple } from './autotune.js';
 import { nettoyer } from './nettoyage.js';
 import { embellir } from './studio.js';
 import { trouverTonalite } from './tonalite.js';
+import { mesurer } from './prises.js';
 
 const analyses = new Map(); // la hauteur d'une prise ne se mesure qu'une fois
 let exemple;
@@ -12,6 +13,7 @@ const actions = {
     return corriger(x, taux, analyses.get(son), reglage);
   },
   nettoyer: ({ x, taux, force, de, a }) => nettoyer(x, taux, force, de, a, force === 'studio' ? embellir : null),
+  mesurer: ({ x, taux }) => mesurer(x, taux),
   tonalite: ({ x, taux }) => trouverTonalite(x, taux),
   exemple({ taux, niveau }) {
     exemple ??= { x: voixExemple(taux) };
