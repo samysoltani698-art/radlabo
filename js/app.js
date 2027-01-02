@@ -24,6 +24,7 @@ import { compoVide, compoDeStyle, rendreCompo, dureeCompo, signature } from './c
 import { creerBoucles } from './boucles.js';
 import { creerIdees } from './idees.js';
 import { creerDuo } from './duo.js';
+import { creerGlitchs } from './glitchPanneau.js';
 import { creerPrises } from './prisesEcran.js';
 import { creerVisite } from './visite.js';
 import { FORMATS, encoder, exporter, nomFichier } from './export.js';
@@ -874,7 +875,7 @@ function afficher() {
   $('tempo').querySelector('span').textContent = projet.tempo ? String(Math.round(projet.tempo)) + ' BPM' : 'Tempo';
   $('tempo').classList.toggle('actif', metro);
   const uneVoix = projet.pistes.some(chante);
-  $('accorder').hidden = $('habiller').hidden = !uneVoix; $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre)); $('prises').hidden = !!prise || !prises.visible();
+  $('accorder').hidden = $('habiller').hidden = $('glitcher').hidden = !uneVoix; $('glitcher').classList.toggle('actif', projet.pistes.some(p => p.glitch || p.morceaux.some(m => m.coups))); $('nettoyer').classList.toggle('actif', projet.pistes.some(p => p.propre)); $('prises').hidden = !!prise || !prises.visible();
   $('mixage').classList.toggle('actif', !!projet.maitre);
   $('accorder').classList.toggle('actif', projet.pistes.some(p => p.accord));
   document.body.classList.toggle('studio', !vide); document.body.dataset.vue = vide ? vue : 'studio';
@@ -1299,6 +1300,7 @@ async function changerTempo(bpm, premier = projet.premier || 0) {
   const avant = projet.tempo || TEMPO, premier0 = projet.premier || 0, beats = projet.pistes.filter(p => p.motif);
   projet.tempo = bpm; projet.premier = premier;
   reglerMetro();
+  for (const p of projet.pistes) if (duo?.permis(p.id) ?? true) { if (p.glitch) Object.assign(p.glitch, { bpm, premier }); for (const m of p.morceaux) if (m.coups) m.coups = m.coups.map(c => ({ ...c, bpm })); }
   for (const p of projet.pistes) if (p.compo) { const [m, autre] = p.morceaux, r = avant / bpm, seul = !autre && !m.decalage && Math.abs(m.duree - p.compo.long) < .01; etirer(p, avant, bpm, premier0, premier); p.compo.long = seul ? m.duree : p.compo.long * r; if (!atelier.ouvert()) { await assurerJeu(p); moteur.remplacer(p, sons); } }
   const fin = Math.max(0, ...projet.pistes.filter(x => !x.motif).flatMap(x => x.morceaux.map(m => moteur.debutDe(x, m) + m.duree)));
   for (const p of beats) {
@@ -1763,20 +1765,20 @@ async function envoyerPrise(pistes) {
 }
 
 /* ---------- réglages d'une piste ---------- */
-const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'FX', calage: 'Calage' };
+const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'FX', glitch: 'Glitch', calage: 'Calage' };
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
   if (duo && !duo.permis(p.id)) return duo.demander([p.id]);
   const voix = p.genre === 'voix', corps = ouvrirPanneau(p.bruit && p.nom === 'FX' ? 'Bruit' : p.nom);
   const beat = p.genre === 'batterie';
-  if ((choix === 'calage' && !voix) || (choix === 'accord' && !chante(p)) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
+  if ((choix === 'calage' && !voix) || ((choix === 'accord' || choix === 'glitch') && !chante(p)) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
   boucler = choix === 'rythme';
   onglet = choix;
   $('ecouter').hidden = false;
   const o = document.createElement('div'); o.className = 'onglets'; o.setAttribute('role', 'tablist');
   for (const [cle, nom] of Object.entries(ONGLETS)) {
-    if ((cle === 'calage' && !voix) || (cle === 'accord' && !chante(p)) || (cle === 'rythme' && !beat) || (cle === 'son' && !p.prises)) continue;
+    if ((cle === 'calage' && !voix) || ((cle === 'accord' || cle === 'glitch') && !chante(p)) || (cle === 'rythme' && !beat) || (cle === 'son' && !p.prises)) continue;
     const b = document.createElement('button');
     b.textContent = nom; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', cle === choix);
     b.onclick = () => reglages(p, cle);
@@ -1786,7 +1788,7 @@ function reglages(p, choix = onglet) {
   if (chante(p) && p.morceaux.length) bouton(corps, p.propre === 'studio' ? 'Qualité studio ✓' : p.propre ? 'Son nettoyé ✓' : 'Nettoyer le son', p.propre ? '' : 'or', () => panneauPropre(p)).id = 'propre-piste';
   if (p.compo) bouton(corps, 'Ouvrir dans l\'atelier', 'or', () => { $('panneau').close(); ouvrirAtelier(p); });
   corps.append(o, page);
-  ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, calage: reglageCalage })[choix](p, page);
+  ({ son: reglageSon, rythme: reglageRythme, accord: reglageAccord, volume: reglageVolume, effets: reglageEffets, glitch: reglageGlitch, calage: reglageCalage })[choix](p, page);
 }
 
 function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
@@ -1799,6 +1801,9 @@ function curseur(corps, nom, id, min, max, valeur, dit, pendant, apres) {
   corps.append(d);
   return { d, placer: v => { r.value = v; montrer(); } };
 }
+
+/* ---------- glitchs ---------- */
+const reglageGlitch = creerGlitchs({ moteur, sons, grille, puces, curseur, bouton, texte, dire, valider, redessiner, lire, duree, chargerTempo: async () => { if (!projet.tempo && prod()) { await souffler(); grille(); } } });
 
 /* ---------- effets et presets ---------- */
 const PRESETS_CLE = 'radlabo-presets', SIMPLE = 'Simple', MIENS = 'Les miens';
@@ -2373,7 +2378,7 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 new ResizeObserver(redessiner).observe($('studio'));
 $('rec').onclick = $('ma-voix').onclick = enregistrer;
 $('accorder').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.find(p => p.accord) || v.at(-1), 'accord'); };
-$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('prises').onclick = prises.panneau; $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); };
+$('calage').onclick = () => panneauCalage(false); $('nettoyer').onclick = () => panneauPropre(); $('prises').onclick = prises.panneau; $('habiller').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'effets'); }; $('glitcher').onclick = () => { const v = mesVoix(); if (v.length) reglages(v.at(-1), 'glitch'); };
 /* les deux tiroirs du studio : ajouter un son, travailler la voix */
 function ouvrirTiroir(quoi) { if (occupe || prise) return; $('t-ajouter').hidden = quoi !== 'ajouter'; $('t-voix').hidden = quoi !== 'voix'; $('tiroir-titre').textContent = quoi === 'voix' ? 'Ma voix' : 'Ajouter au morceau'; $('tiroir').showModal(); }
 $('g-ajouter').onclick = () => ouvrirTiroir('ajouter'); $('g-voix').onclick = () => ouvrirTiroir('voix');
