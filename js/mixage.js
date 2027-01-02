@@ -110,7 +110,7 @@ export async function mixerPourMoi({ pistes, sons, duree, type = 'Équilibré', 
   if (voix.length && fonds.length) fait.push(t.voix > .9 ? 'Voix bien devant la prod' : t.voix < -.4 ? 'Voix fondue dans la prod' : 'Voix posée juste devant la prod');
   else fait.push('Volumes équilibrés');
   if (voix.length) fait.push(gardes < voix.length ? `Voix traitée façon « ${type} »` : 'Voix nivelée');
-  if (gardes) fait.push('Tes effets de voix déjà choisis sont gardés');
+  if (gardes) fait.push('Tes FX de voix déjà choisis sont gardés');
   if (voix.length && fonds.some(p => p.genre === 'prod' && !p.bruit)) fait.push('Place faite à la voix dans la prod');
   if (voix.some(p => effetsDe(p).cote)) fait.push('Doublures placées sur les côtés');
   fait.push('Volume final et finition « ' + style + ' »');

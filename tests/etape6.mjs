@@ -37,7 +37,7 @@ ok('MP3 : lisible, même son que le WAV');
 /* le montage, les effets, la batterie, les pistes muettes : tout suit */
 const bande = await p.locator('.bande').boundingBox(); await p.touchscreen.tap(bande.x + bande.width * .5, bande.y + 40); await p.tap('#couper'); await p.tap('#effacer'); await p.waitForTimeout(150);
 await exporter('wav', 'b.wav'); await p.click('#fermer'); let b = lire('b.wav'); const reste = b.length / 88200; pres(reste, 5, .2, 'après coupe');
-await p.locator('.piste > button').tap(); await p.getByRole('tab', { name: 'Effets' }).click(); await p.click('text=Lointain'); await p.click('#fermer');
+await p.locator('.piste > button').tap(); await p.getByRole('tab', { name: 'FX' }).click(); await p.click('text=Lointain'); await p.click('#fermer');
 await p.tap('#tempo'); await p.click('text=Activer le métronome'); await p.click('#fermer');
 await exporter('wav', 'c.wav'); await p.click('#fermer'); b = lire('c.wav'); pres(b.length / 88200, reste + 2, .01, 'avec réverb'); assert(amp(b, 0, 220, reste + .1, reste + .4) > .0005); assert(amp(b, 0, 1600, 0, .05) < .02); ok('coupes et effets exportés, réverb qui s\'éteint, sans métronome');
 await outil(p, 'beat'); await p.click('.styles >> text=Trap'); await p.waitForSelector('.piste.batterie'); await p.waitForTimeout(300); await p.click('#fermer');

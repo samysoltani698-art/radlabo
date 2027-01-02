@@ -80,7 +80,7 @@ export function dessinerPiste(p, bande) {
     g.fillStyle = teinte[vu ? 1 : 0]; g.fill();
     g.save(); g.clip(); // le bandeau avec le nom, qui reste lisible quand le bloc dépasse à gauche
     g.fillStyle = direct ? '#ff4b3a' : p.muet ? '#5d6f65' : vu ? '#f4dc9a' : teinte[2]; g.fillRect(x0, 0, x1 - x0, TITRE);
-    const xt = Math.max(x0, 0) + 7; if (x1 - xt > 26) { g.font = '600 11px "Hanken Grotesk",sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#07110b'; g.beginPath(); g.rect(x0, 0, x1 - x0 - 5, TITRE); g.clip(); g.fillText(p.motif?.style || p.nom || '', xt, TITRE / 2 + 1); }
+    const xt = Math.max(x0, 0) + 7; if (x1 - xt > 26) { g.font = '600 11px "Hanken Grotesk",sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#07110b'; g.beginPath(); g.rect(x0, 0, x1 - x0 - 5, TITRE); g.clip(); g.fillText(p.motif?.style || (p.bruit && p.nom === 'FX' ? 'Bruit' : p.nom) || '', xt, TITRE / 2 + 1); }
     g.restore();
     const son = direct ? enPrise : app.sons.get(m.son);
     if (son?.pics) {

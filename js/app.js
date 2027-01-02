@@ -366,7 +366,7 @@ function quand(t) {
 }
 function optionsProjet(p) {
   if (occupe) return;
-  const corps = ouvrirPanneau(p.nom);
+  const corps = ouvrirPanneau(p.bruit && p.nom === 'FX' ? 'Bruit' : p.nom);
   bouton(corps, 'Renommer', '', () => renommer(p));
   bouton(corps, 'Sauvegarder dans un fichier', '', () => archiver([p], p.nom));
   if (p.duo) texte(corps, 'Ce projet est un <b>duo</b>. Le supprimer te fait quitter le duo, ou l\'arrête si c\'est toi qui l\'as créé. Les autres gardent leur copie.');
@@ -521,7 +521,7 @@ function panneauPiste() {
   if (projet.pistes.length >= PISTES_MAX) return dire(`${PISTES_MAX} pistes maximum. Supprimes-en une d'abord.`);
   const corps = ouvrirPanneau('Nouvelle piste de voix'), g = document.createElement('div'); g.className = 'roles'; $('fermer').textContent = 'Annuler';
   for (const [role, [aide]] of Object.entries(ROLES)) { const b = document.createElement('button'); b.innerHTML = `<b>${role}</b><small>${aide}</small>`; b.onclick = () => { const p = creerRole(role); projet.pistes.push(p); armee = p.id; accueil = false; $('panneau').close(); valider(); afficher(); dire(`Piste ${p.nom} prête : touche le bouton rouge.`, 3000); }; g.append(b); }
-  corps.append(g); texte(corps, 'Le volume, le côté et un peu de réverb sont déjà réglés. Tu peux tout changer dans Effets.');
+  corps.append(g); texte(corps, 'Le volume, le côté et un peu de réverb sont déjà réglés. Tu peux tout changer dans FX.');
 }
 function reglageRole(p, corps) {
   const cible = armee === p.id, b = bouton(corps, cible ? 'Ne plus enregistrer ici' : 'Enregistrer sur cette piste', cible ? '' : 'or', () => { armee = cible ? null : p.id; $('panneau').close(); afficher(); dire(cible ? 'Ta prochaine prise créera une nouvelle piste.' : `Ta prochaine prise ira sur ${p.nom}.`, 3000); }); b.id = 'armer';
@@ -830,7 +830,7 @@ function suivreSeuls() {
   connues = ids; finPrise = !!prise; moteur.ecouterSeuls(seuls);
 }
 const iconeDe = p => (p.corde || (p.genre === 'instrument' && cordeDe(p)) ? '#i-guitare' : { voix: '#i-micro', batterie: '#i-beat', instrument: '#i-clavier' }[p.genre] || (p.compo ? '#i-atelier' : '#i-prod'));
-const titreDe = p => (p.genre === 'voix' ? p.role || 'Voix' : p.genre === 'batterie' ? 'Batterie' : p.genre === 'instrument' ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'FX' : 'Prod');
+const titreDe = p => (p.genre === 'voix' ? p.role || 'Voix' : p.genre === 'batterie' ? 'Batterie' : p.genre === 'instrument' ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'Bruit' : 'Prod');
 const tranches = {
   pistes: () => projet.pistes, icone: iconeDe, nomDe: titreDe, teinte: p => timeline.teinteDe(p), seuls,
   regler: p => moteur.regler(p), valider: () => { redessiner(); valider(); }, permis: p => !duo || duo.permis(p.id) || !duo.demander([p.id]) && false,
@@ -1596,7 +1596,7 @@ function panneauDirect(p, niveau = direct ? direct.niveau : p ? p.accord || 'moy
   };
   for (const [n, nom] of NOMS_NIVEAUX) { const b = document.createElement('button'); b.textContent = n ? nom : 'Voix nue'; b.onclick = async () => { niveau = n; if (direct) direct.niveau = n; montrer(); if (n) { await assurerCle(); valider(); } essai?.reglerDirect(reglageDirect(niveau, fuite)); }; g.append(b); }
   corps.append(g);
-  texte(corps, 'Ta prise reste enregistrée <b>sans</b> réverb ni effet : tout se règle après.');
+  texte(corps, 'Ta prise reste enregistrée <b>sans</b> réverb ni FX : tout se règle après.');
   if (p) bouton(corps, 'Retour à l\'autotune', '', () => reglages(p, 'accord'));
   montrer();
 }
@@ -1683,8 +1683,8 @@ const GUIDES = [
     ['Importe-la', 'Télécharge le fichier sur ton téléphone, puis touche <b>Importer une prod</b> dans l\'accueil. Sur iPhone, il se trouve dans <b>Fichiers</b>, puis <b>Téléchargements</b>.'],
   ]],
   ['Une voix qui ressort', 'i-prod', [
-    ['Baisse la prod', 'Le premier réglage n\'est pas un effet : c\'est le <b>volume</b>. Mets la prod vers 60 % et remonte jusqu\'à ce que chaque mot reste clair.'],
-    ['Fais de la place', 'Sur la prod, choisis l\'effet <b>Place à la voix</b>.<br>Sur la voix, essaie <b>Rap</b> ou <b>Chanté</b>.'],
+    ['Baisse la prod', 'Le premier réglage n\'est pas un FX : c\'est le <b>volume</b>. Mets la prod vers 60 % et remonte jusqu\'à ce que chaque mot reste clair.'],
+    ['Fais de la place', 'Sur la prod, choisis le FX <b>Place à la voix</b>.<br>Sur la voix, essaie <b>Rap</b> ou <b>Chanté</b>.'],
     ['Double ta voix', 'Enregistre une deuxième prise, seulement sur la fin des phrases, et mets-la vers 40 %. C\'est le secret de beaucoup de refrains.'],
   ]],
   ['Créer ton rythme', 'i-beat', [
@@ -1750,12 +1750,12 @@ function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
 }
 
 /* ---------- réglages d'une piste ---------- */
-const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'Effets', calage: 'Calage' };
+const ONGLETS = { son: 'Son', rythme: 'Rythme', accord: 'Autotune', volume: 'Volume', effets: 'FX', calage: 'Calage' };
 let onglet = 'volume';
 function reglages(p, choix = onglet) {
   if (occupe) return;
   if (duo && !duo.permis(p.id)) return duo.demander([p.id]);
-  const voix = p.genre === 'voix', corps = ouvrirPanneau(p.nom);
+  const voix = p.genre === 'voix', corps = ouvrirPanneau(p.bruit && p.nom === 'FX' ? 'Bruit' : p.nom);
   const beat = p.genre === 'batterie';
   if ((choix === 'calage' && !voix) || (choix === 'accord' && !chante(p)) || (choix === 'rythme' && !beat) || (choix === 'son' && !p.prises)) choix = p.prises ? 'son' : 'volume';
   boucler = choix === 'rythme';
@@ -1821,7 +1821,7 @@ function reglageEffets(p, corps) {
   const rayons = rayonsDe(p), trouver = e => rayons.flatMap(([r, l]) => Object.entries(l).map(([n, s]) => [r, n, s])).filter(([, , s]) => pareils(regles(s, projet.tempo), e));
   const actuel = trouver(effetsDe(p)); let rayon = (actuel.find(x => x[0] === dernierRayon) || actuel[0])?.[0] || (cordeDe(p) && !dernierRayon.startsWith('Amplis') ? `Amplis ${cordeDe(p)}` : ''); rayon ||= (rayons.some(r => r[0] === dernierRayon) ? dernierRayon : SIMPLE);
   const curseurs = {}, suivis = [];
-  const cherche = document.createElement('input'); cherche.type = 'search'; cherche.className = 'cherche'; cherche.placeholder = chante(p) ? 'Chercher un artiste, un effet…' : 'Chercher un effet…'; cherche.setAttribute('aria-label', cherche.placeholder); cherche.enterKeyHint = 'search'; cherche.autocomplete = 'off'; corps.append(cherche);
+  const cherche = document.createElement('input'); cherche.type = 'search'; cherche.className = 'cherche'; cherche.placeholder = chante(p) ? 'Chercher un artiste, un FX…' : 'Chercher un FX…'; cherche.setAttribute('aria-label', cherche.placeholder); cherche.enterKeyHint = 'search'; cherche.autocomplete = 'off'; corps.append(cherche);
   const simple = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\$/g, 's').replace(/[^a-z0-9]/g, '');
   const rangee = puces(corps, rayons.map(r => r[0]), rayon, n => { rayon = dernierRayon = n; cherche.value = ''; remplir(); });
   cherche.oninput = () => remplir(); cherche.onkeydown = e => { if (e.key === 'Enter') cherche.blur(); };
@@ -2099,7 +2099,7 @@ const RAYONS_BRUITS = [...Object.keys(VRAIS), ...Object.keys(BRUITS).filter(r =>
 const bruitsDe = r => (VRAIS[r] ? Object.keys(VRAIS[r]).map(n => [n, () => vraiSon(r, n, grille()?.bpm)]) : (r === 'Électroniques' ? REMPLACES : [r]).flatMap(q => Object.keys(BRUITS[q]).map(n => [n, async () => ({ tampon: enTampon(fabriquerBruit(q, n), 44100), repere: 0 })])));
 function panneauBruits() {
   if (occupe) return;
-  const corps = ouvrirPanneau('Bruitages'); moteur.reveiller().catch(() => {}); garder();
+  const corps = ouvrirPanneau('Bruits'); moteur.reveiller().catch(() => {}); garder();
   $('ecouter').hidden = !duree();
   texte(corps, `Touche pour écouter. <b>+</b> le pose à ${horloge(moteur.ou())}, là où est la tête de lecture.`);
   puces(corps, RAYONS_BRUITS, rayonBruit, n => { rayonBruit = n; remplir(); });
@@ -2121,7 +2121,7 @@ const SON_ABSENT = 'Ce son n\'est pas encore sur ton téléphone. Connecte-toi �
 async function poserSon(nom, faire, t, pour) {
   if (occupe) return; occupe = true;
   try {
-    const pr = projet; let s; try { s = await faire(); } catch (e) { console.warn(e); return dire(nom.startsWith('Ta voix') ? 'Ta voix est trop faible ici pour cet effet.' : SON_ABSENT); } if (pr !== projet) return;
+    const pr = projet; let s; try { s = await faire(); } catch (e) { console.warn(e); return dire(nom.startsWith('Ta voix') ? 'Ta voix est trop faible ici pour ce bruit.' : SON_ABSENT); } if (pr !== projet) return;
     const repere = pour ? s.repere : 0, vise = t ?? moteur.ou(), debut = Math.max(0, vise - repere), decalage = Math.max(0, repere - vise), long = s.tampon.duration - decalage;
     const avant = JSON.stringify(projet.pistes), gene = p => !p.bruit || !(duo?.permis(p.id) ?? true) || p.morceaux.some(m => m.debut < debut + long && m.debut + m.duree > debut);
     if (pour) { const l = annoncesDe(pour, vise); for (const { p, m } of l) if (duo?.permis(p.id) ?? true) p.morceaux = p.morceaux.filter(x => x !== m); }
@@ -2131,7 +2131,7 @@ async function poserSon(nom, faire, t, pour) {
     const octets = s.octets ? s.octets.slice(0) : enWav(s.tampon.numberOfChannels > 1 ? s.tampon.getChannelData(0).map((v, i) => (v + s.tampon.getChannelData(1)[i]) / 2) : s.tampon.getChannelData(0), s.tampon.sampleRate);
     try { await stockage.ecrire('sons', { id: idSon, type: s.octets ? 'audio/mpeg' : 'audio/wav', octets }); } catch { garde = false; }
     sons.set(idSon, { tampon: s.tampon, pics: moteur.calculerPics(s.tampon) });
-    if (!p) projet.pistes.push(p = { id: nouvelId(), genre: 'prod', bruit: true, nom: 'FX', volume: .6, muet: false, morceaux: [] });
+    if (!p) projet.pistes.push(p = { id: nouvelId(), genre: 'prod', bruit: true, nom: 'Bruit', volume: .6, muet: false, morceaux: [] });
     p.morceaux.push({ id: nouvelId(), son: idSon, debut, decalage, duree: long, ...(pour ? { annonce: { id: pour, nom } } : {}) }); p.morceaux.sort((a, b) => a.debut - b.debut);
     occupe = false; apresMontage(); dire(garde ? `${nom} posé à ${horloge(debut)}.` : 'Ajouté, mais pas sauvegardé : ton appareil manque de place.', garde ? 2500 : 6000); return true;
   } finally { occupe = false; }
@@ -2145,7 +2145,7 @@ function panneauMixage(fait) {
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
   const corps = ouvrirPanneau('Mixage'), m = projet.maitre; $('ecouter').hidden = false;
   if (fait) { const l = document.createElement('ul'); l.className = 'fait'; for (const f of fait) { const x = document.createElement('li'); x.textContent = f; l.append(x); } corps.append(l); }
-  else if (!m) texte(corps, 'J\'écoute chaque piste, puis je règle les volumes, je nettoie la voix, je lui fais de la place dans la prod et je termine le son. Tes effets déjà choisis sont gardés.');
+  else if (!m) texte(corps, 'J\'écoute chaque piste, puis je règle les volumes, je nettoie la voix, je lui fais de la place dans la prod et je termine le son. Tes FX déjà choisis sont gardés.');
   if (avantMix && m) {
     const ab = document.createElement('div'); ab.className = 'onglets'; ab.innerHTML = '<button>Avant</button><button>Après</button>'; corps.append(ab);
     const montrer = () => [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', ecouteAvant === (i === 0)));
@@ -2198,7 +2198,7 @@ async function travailler(corps, mot, faire) {
 const voixOuProd = p => (STYLES[p.genre] && !p.corde ? p.genre : 'prod');
 
 function reglageVolume(p, corps) {
-  if (p.genre === 'voix') reglageRole(p, corps); if (p.corde) texte(corps, 'L\'ampli se choisit dans <b>Effets</b>.');
+  if (p.genre === 'voix') reglageRole(p, corps); if (p.corde) texte(corps, 'L\'ampli se choisit dans <b>FX</b>.');
   const maxi = p.genre === 'voix' ? 200 : 100;
   curseur(corps, 'Volume', 'vol', 0, maxi, Math.round(p.volume * 100), v => v + ' %', v => { p.volume = v / 100; moteur.regler(p); }, () => { redessiner(); valider(); });
   if (p.morceaux.length) bouton(corps, 'Copier toute la piste', '', () => { $('panneau').close(); copier(p, p.morceaux); });
