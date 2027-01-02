@@ -2,13 +2,14 @@
 import { adoucir } from './voix.js';
 import { preparer } from './montage.js';
 import { creerTable, queue, avanceDe } from './effets.js';
-import { creerMaitre, RETARD } from './maitre.js';
+import { creerMaitre, retardDe } from './maitre.js';
+import { chante, creerPupitre, lireSuivi, limiter, PAS_SUIVI } from './pupitre.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
 export const PICS_PAR_SECONDE = 50;
 
 let ac, sortie, analyse, tampon;
-let sources = [], table = null, maitre = null, lus = null; // maitre : entrée du mastering ; lus : les sons en cours
+let sources = [], table = null, maitre = null, lus = null, suiviLu = null, retard = 0; // maitre : entrée du mastering ; lus : les sons en cours
 let enLecture = false, depart = 0, position = 0;
 
 // Sur iPhone : « playback » s'entend même en mode silencieux, « play-and-record » ouvre le micro.
@@ -164,7 +165,7 @@ const gainEcoute = p => (seuls.size && !seuls.has(p.id) ? 0 : gainDe(p));
 let avant = false;
 export function comparer(oui) { avant = oui; }
 // « brut » : réentendre la voix avant le nettoyage.
-const tamponDe = (p, son) => (avant !== 'brut' && ((p.accord && !avant && son.corrige?.tampon) || (p.propre && son.propre?.tampon))) || son.tampon;
+export const tamponDe = (p, son) => (avant !== 'brut' && ((p.accord && !avant && son.corrige?.tampon) || (p.propre && son.propre?.tampon))) || son.tampon;
 
 const FERME = 220, OUVERT = 19000, ECHO_QUEUE = 4;
 // Un bout de fondu à puissance constante : de la fraction a à la fraction b.
@@ -172,7 +173,7 @@ const courbeFondu = (a, b, sort) => Float32Array.from({ length: 48 }, (_, i) => 
 function fondre(param, t, d, a, sort) { if (d > .0015) param.setValueCurveAtTime(courbeFondu(a, 1, sort), t, d); }
 
 // Programme les morceaux d'une piste, à partir de la position « depuis », à l'heure audio « quand ».
-function lancer(p, g, sons, depuis, quand, c = ac) {
+function lancer(p, g, sons, depuis, quand, c = ac, suivi = suiviLu) {
   quand -= avanceDe(p);
   const doux = p.genre === 'voix' ? [.006, .012] : [.003, .003]; // même sans transition : jamais de « clic » aux coupes
   for (const m of preparer(p.morceaux, id => { const s = sons.get(id); return !s ? 0 : s.boucle ? Infinity : s.tampon.duration; })) {
@@ -198,6 +199,13 @@ function lancer(p, g, sons, depuis, quand, c = ac) {
       eau.gain.setValueAtTime(.65, t1 + ECHO_QUEUE - 1); eau.gain.linearRampToValueAtTime(0, t1 + ECHO_QUEUE);
       sort.connect(prise).connect(ligne).connect(loin); loin.connect(retour).connect(ligne); loin.connect(eau).connect(g); aides.push(eau);
     }
+    const main = suivi && chante(p) && suivi[m.son] && lireSuivi(suivi[m.son]);
+    if (main?.length) { // la main sur le fader : monte les mots faibles, retient les trop forts
+      const h = c.createGain(), ou = m.decalage + saut, lire = t => { const i = Math.max(0, Math.min(main.length - 1, t / PAS_SUIVI)), k = Math.floor(i); return 10 ** ((main[k] + ((main[k + 1] ?? main[k]) - main[k]) * (i - k)) / 20); };
+      h.gain.setValueAtTime(lire(ou), 0); h.gain.setValueAtTime(lire(ou), Math.max(0, t0));
+      for (let k = Math.floor(ou / PAS_SUIVI) + 1, n = Math.min(main.length - 1, Math.ceil((m.decalage + D) / PAS_SUIVI)); k <= n; k++) if (main[k] !== main[k - 1] || main[k] !== main[k + 1]) h.gain.linearRampToValueAtTime(lire(k * PAS_SUIVI), t0 + k * PAS_SUIVI - ou);
+      sort.connect(h); sort = h;
+    }
     s.connect(f); sort.connect(g);
     let pos = saut;
     if (m.styleS === 'bande' && m.sortie) { // la vitesse tombe à zéro, comme une platine qu'on arrête
@@ -212,12 +220,13 @@ function lancer(p, g, sons, depuis, quand, c = ac) {
 const resteEcho = pistes => (pistes.some(p => !p.muet && p.morceaux.some(m => m.styleS === 'echo' && m.sortie)) ? ECHO_QUEUE : 0);
 // Mixe tout le morceau d'un coup, pour l'export : mêmes effets et mêmes réglages qu'à l'écoute, sans le métronome.
 // depuis, duree : le passage voulu. pur : sans le limiteur, pour mesurer.
-export async function mixer(pistes, sons, duree, { depuis = 0, maitre: m = null, queue: fin = true, pur = false } = {}) {
-  const taux = 44100, audibles = pistes.filter(p => !p.muet), avance = Math.ceil(Math.max(0, ...audibles.map(avanceDe)) * taux), tete = avance + (m ? Math.round(RETARD * taux) : 0);
-  const c = new OfflineAudioContext(2, Math.ceil((duree + (fin ? Math.max(queue(pistes), resteEcho(pistes)) : 0)) * taux) + tete, taux), l = limiteur(c), bout = pur ? c.destination : l.entree, table = creerTable(c, m ? creerMaitre(c, bout, m) : bout, gainDe);
+export async function mixer(pistes, sons, duree, { depuis = 0, maitre: m = null, queue: fin = true, pur = false, suivi = m?.pro?.suivi, pro = m?.pro, sansLimite = false } = {}) {
+  const taux = 44100, audibles = pistes.filter(p => !p.muet), avance = Math.ceil(Math.max(0, ...audibles.map(avanceDe)) * taux), tete = avance + Math.round((m ? retardDe(m) : pro ? .006 : 0) * taux);
+  const c = new OfflineAudioContext(2, Math.ceil((duree + (fin ? Math.max(queue(pistes), resteEcho(pistes)) : 0)) * taux) + tete, taux), l = limiteur(c), bout = pur || m?.pro ? c.destination : l.entree, final = m ? creerMaitre(c, bout, m, !!m.pro) : bout, table = creerTable(c, final, gainDe, false, pro ? creerPupitre(c, final, pro, audibles) : null);
   l.sortie.connect(c.destination);
-  for (const p of audibles) lancer(p, table.ajouter(p), sons, depuis, avance / taux, c);
+  for (const p of audibles) lancer(p, table.ajouter(p), sons, depuis, avance / taux, c, suivi || null);
   const b = await c.startRendering();
+  if (m?.pro && !sansLimite) { await new Promise(ok => setTimeout(ok)); limiter([b.getChannelData(0), b.getChannelData(1)], taux, 10 ** ((m.gain || 0) / 20)); }
   if (!tete) return b;
   const r = new AudioBuffer({ numberOfChannels: 2, length: b.length - tete, sampleRate: taux }); // enlève le retard des traitements
   for (let k = 0; k < 2; k++) r.copyToChannel(b.getChannelData(k).subarray(tete), k);
@@ -244,7 +253,7 @@ export function reglerMetronome(reglage) {
 }
 function lancerMetronome(depuis, quand) {
   if (!metro) return;
-  if (maitre) quand += RETARD;
+  quand += retard;
   const n = Math.round(240 / metro.tempo * ac.sampleRate), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), mesure = n / ac.sampleRate;
   for (let k = 0; k < 4; k++) for (let i = 0, o = Math.round(k * n / 4), f = k ? 1000 : 1600; i < ac.sampleRate * .05; i++) d[o + i] = Math.sin(2 * Math.PI * f * i / ac.sampleRate) * Math.exp(-i / ac.sampleRate * 90) * (k ? .4 : .55);
   clicMetro = ac.createBufferSource(); clicMetro.buffer = b; clicMetro.loop = true; clicMetro.connect(sortie);
@@ -258,8 +267,8 @@ export async function jouer(pistes, sons, depuis, dans = .06, final = null) {
   arreter(); // deux appuis très rapprochés ne doivent pas superposer deux lectures
   position = depuis;
   depart = ac.currentTime + dans;
-  maitre = final && creerMaitre(ac, sortie, final); lus = sons;
-  table = creerTable(ac, maitre || sortie, gainEcoute, true);
+  maitre = final && creerMaitre(ac, sortie, final); lus = sons; suiviLu = final?.pro?.suivi || null; retard = retardDe(final);
+  table = creerTable(ac, maitre || sortie, gainEcoute, true, final?.pro ? creerPupitre(ac, maitre, final.pro, pistes) : null);
   for (const p of pistes) avances.set(p.id, avanceDe(p));
   for (const p of pistes) lancer(p, table.ajouter(p), sons, depuis, depart);
   enLecture = true;
@@ -273,7 +282,7 @@ export function arreter() {
   for (const s of sources) { try { s.stop(); } catch {} s.disconnect(); }
   try { clicMetro?.stop(); } catch {}
   clicMetro = null;
-  table?.fermer(); table = null; maitre?.disconnect(); maitre = null; lus = null;
+  table?.fermer(); table = null; maitre?.disconnect(); maitre = null; lus = null; suiviLu = null;
   sources = [];
 }
 
@@ -289,6 +298,7 @@ export function regler(p) { // volume et effets, en pleine lecture
   if (avances.get(p.id) !== avanceDe(p)) { avances.set(p.id, avanceDe(p)); remplacer(p, lus); } // garde la piste calée
 }
 
+export const envies = e => table?.envies(e); // les boutons du mixage, en pleine lecture
 export const niveauPiste = id => (enLecture && table ? table.niveau(id) : 0);
 export function niveau() {
   if (!enLecture) return 0;

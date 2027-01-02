@@ -152,14 +152,15 @@ const BANDES = [['graves', 'lowshelf', 160], ['mediums', 'peaking', 1500, .7], [
 const forme = e => [...MODULES.filter(([cle]) => e[cle]).map(([cle, , detail]) => cle + (detail ? detail(e) : '')), ...BANDES_PLUS.filter(([cle]) => e[cle]).map(x => x[0]), e.lieu, e.echo ? 'echo' + e.pingpong : ''].join();
 
 // La « table de mixage » : sert à la lecture et à l'export.
-export function creerTable(c, sortie, gainDe, mesurer = false) { // mesurer : un vumètre par piste, seulement à l'écoute
+export function creerTable(c, sortie, gainDe, mesurer = false, pupitre = null) { // mesurer : un vumètre par piste, seulement à l'écoute
+  const retour = pupitre ? pupitre.retour : sortie;
   const reverbs = new Map(), pistes = new Map();
   const versReverb = lieu => { // les pistes d'un même lieu partagent la même pièce
-    if (!reverbs.has(lieu)) { const r = c.createConvolver(); r.buffer = salle(c, lieu); r.connect(sortie); reverbs.set(lieu, r); }
+    if (!reverbs.has(lieu)) { const r = c.createConvolver(); r.buffer = salle(c, lieu); r.connect(retour); reverbs.set(lieu, r); }
     return reverbs.get(lieu);
   };
   // Une chaîne contient seulement les effets utilisés, pour ménager le téléphone.
-  function chaine(e) {
+  function chaine(e, dest) {
     const moteurs = [], suivis = [], fin = c.createGain(); let tout = true;
     const u = {
       c, moteurs, t0: c.currentTime, vers: (param, v) => (tout ? (param.value = v) : param.setTargetAtTime(v, c.currentTime, .02)),
@@ -174,12 +175,12 @@ export function creerTable(c, sortie, gainDe, mesurer = false) { // mesurer : un
     for (const [cle, faire] of MODULES.slice(0, avant)) if (e[cle]) poser(faire(u, e));
     for (const [cle, type, f, q] of [...BANDES, ...BANDES_PLUS.filter(b => e[b[0]])]) { const b = u.filtre(type, f, q); poser([b, b, e => u.vers(b.gain, e[cle])]); }
     for (const [cle, faire] of MODULES.slice(avant)) if (e[cle]) poser(faire(u, e));
-    x.connect(fin).connect(sortie); suivis.push(e => u.vers(fin.gain, db(e.niveau) * e.apres));
+    x.connect(fin).connect(dest); suivis.push(e => u.vers(fin.gain, db(e.niveau) * e.apres));
     if (e.reverb) { const g = c.createGain(); g.gain.value = 0; fin.connect(g).connect(versReverb(e.lieu)); suivis.push(e => u.vers(g.gain, (e.reverb / 100) ** 1.4 * 1.6)); moteurs.push(g); }
     if (e.echo) {
       const g = c.createGain(), somme = c.createGain(), retour = c.createGain(), bas = u.filtre('lowpass', 3800), haut = u.filtre('highpass', 220), d = c.createDelay(1.1), ds = [d]; g.gain.value = 0;
-      fin.connect(g).connect(d); d.connect(bas).connect(haut).connect(e.pingpong ? somme : sortie);
-      if (e.pingpong) { const d2 = c.createDelay(1.1); ds.push(d2); somme.connect(u.cote(-.85)).connect(sortie); haut.connect(retour).connect(d2); const r2 = c.createGain(); d2.connect(u.cote(.85)).connect(sortie); d2.connect(r2).connect(d); suivis.push(e => u.vers(r2.gain, e.retour / 100)); moteurs.push(r2); }
+      fin.connect(g).connect(d); d.connect(bas).connect(haut).connect(e.pingpong ? somme : retour);
+      if (e.pingpong) { const d2 = c.createDelay(1.1); ds.push(d2); somme.connect(u.cote(-.85)).connect(retour); haut.connect(retour).connect(d2); const r2 = c.createGain(); d2.connect(u.cote(.85)).connect(retour); d2.connect(r2).connect(d); suivis.push(e => u.vers(r2.gain, e.retour / 100)); moteurs.push(r2); }
       else haut.connect(retour).connect(d);
       moteurs.push(retour, haut, somme);
       suivis.push(e => { u.vers(g.gain, (e.echo / 100) ** 1.2 * .9); u.vers(retour.gain, Math.min(.92, e.retour / 100)); ds.forEach(x => u.vers(x.delayTime, e.vitesse / 1000)); });
@@ -189,7 +190,7 @@ export function creerTable(c, sortie, gainDe, mesurer = false) { // mesurer : un
     return { tete, fin, forme: forme(e), regler, fermer() { for (const m of moteurs) { try { m.stop?.(); } catch {} m.disconnect(); } tete.disconnect(); fin.disconnect(); } };
   }
   function ajouter(p) {
-    const e = reglesDe(p, gainDe), entree = c.createGain(), s = { entree, chaine: chaine(e) };
+    const e = reglesDe(p, gainDe), entree = c.createGain(), dest = pupitre ? pupitre.brancher(p) : sortie, s = { entree, dest, chaine: chaine(e, dest) };
     if (mesurer) { s.vu = c.createAnalyser(); s.vu.fftSize = 512; s.chaine.fin.connect(s.vu); }
     entree.gain.value = e.avant; entree.connect(s.chaine.tete);
     pistes.set(p.id, s);
@@ -198,23 +199,23 @@ export function creerTable(c, sortie, gainDe, mesurer = false) { // mesurer : un
   function regler(p) {
     const s = pistes.get(p.id);
     if (!s) return;
-    const e = reglesDe(p, gainDe);
+    const e = reglesDe(p, gainDe); pupitre?.regler(p);
     s.entree.gain.setTargetAtTime(e.avant, c.currentTime, .02);
     if (s.chaine.forme === forme(e)) return s.chaine.regler(e);
     const vieille = s.chaine; // un effet apparaît ou disparaît : on passe à une nouvelle chaîne, en fondu
-    s.chaine = chaine(e); s.entree.connect(s.chaine.tete); if (s.vu) s.chaine.fin.connect(s.vu);
+    s.chaine = chaine(e, s.dest); s.entree.connect(s.chaine.tete); if (s.vu) s.chaine.fin.connect(s.vu);
     vieille.fin.gain.setTargetAtTime(0, c.currentTime, .012); s.chaine.tete.gain.setValueAtTime(0, c.currentTime); s.chaine.tete.gain.linearRampToValueAtTime(1, c.currentTime + .04);
     setTimeout(() => { try { s.entree.disconnect(vieille.tete); } catch {} vieille.fermer(); }, 120);
   }
   function fermer() {
     for (const s of pistes.values()) { s.entree.disconnect(); s.chaine.fermer(); }
     for (const r of reverbs.values()) r.disconnect();
-    pistes.clear();
+    pistes.clear(); pupitre?.fermer();
   }
   const bloc = new Uint8Array(512);
   function niveau(id) {
     const a = pistes.get(id)?.vu; if (!a) return 0;
     a.getByteTimeDomainData(bloc); let m = 0; for (const v of bloc) m = Math.max(m, Math.abs(v - 128)); return m < 2 ? 0 : m / 128;
   }
-  return { ajouter, regler, fermer, niveau, entree: id => pistes.get(id)?.entree };
+  return { ajouter, regler, fermer, niveau, envies: e => pupitre?.envies(e), entree: id => pistes.get(id)?.entree };
 }

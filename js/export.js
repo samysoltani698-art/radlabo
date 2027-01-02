@@ -21,7 +21,7 @@ export async function exporter({ pistes, sons, duree, nom, format, avance, arret
   let max = 0;
   for (const d of canaux) for (let i = 0; i < n; i += bloc) { for (let j = i, f = Math.min(n, i + bloc); j < f; j++) { const v = Math.abs(d[j]); if (v > max) max = v; } await souffler(); }
   if (max < .0005) throw new Error('silence');
-  const gain = Math.min(4, .97 / max); // un morceau trop bas est remonté, l'équilibre des pistes ne change pas
+  const gain = maitre?.pro ? 1 : Math.min(4, .97 / max); // un morceau trop bas est remonté, l'équilibre des pistes ne change pas
   return encoder({ canaux, taux: mix.sampleRate, gain, nom, format, avance, arret, debit });
 }
 
