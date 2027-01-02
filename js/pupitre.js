@@ -36,21 +36,22 @@ export function creerPupitre(c, sortie, pro, pistes) {
   if (aVoix) { const d = pro.creux ?? 4; detecteur(ecouteVoix, 7, x => -d * presence(x), creuxMots.gain); detecteur(ecouteVoix, 7, x => -d * .4 * presence(x), creuxCorps.gain); detecteur(ecouteVoix, 4, x => db(-d * .22 * presence(x)) - 1, recul.gain); }
   const separer = noeud(c.createChannelSplitter(2)), joindre = noeud(c.createChannelMerger(2)), cotes = []; // largeur de la musique seule : la voix reste au centre
   recul.connect(separer); for (const [de, vers] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const g = gain(de === vers ? 1 : 0); separer.connect(g, de); g.connect(joindre, 0, vers); cotes.push([g, de === vers]); }
-  joindre.connect(attendre()).connect(sortie);
+  const versSortie = quoi => { if (!pro.seul || pro.seul === quoi) return sortie; const g = gain(0); g.connect(sortie); return g; }, finVoix = versSortie('voix'); // seul : pour mesurer la voix ou la musique à part, telles qu'elles sont dans le mixage
+  joindre.connect(attendre()).connect(versSortie('fond'));
 
   /* la voix */
   const bus = stereo(gain()), section = stereo(gain()), fader = stereo(gain()), corps = filtre('peaking', 280, 0, .8), clair = filtre('peaking', 3800, 0, .6), air = filtre('highshelf', 10000);
   bus.connect(section).connect(corps).connect(clair).connect(air).connect(fader);
-  fader.connect(attendre()).connect(sortie);
+  fader.connect(attendre()).connect(finVoix);
   if (aVoix) { // une copie très serrée, glissée dessous : chaque syllabe reste audible sans écraser la voix
     const k = noeud(c.createDynamicsCompressor()), s = 20 * Math.log10(pro.ref) - 12, r = 6, p = 1 - 1 / r; k.threshold.value = s; k.ratio.value = r; k.knee.value = 6; k.attack.value = .002; k.release.value = .09;
-    const g = gain(db(.6 * s * p) * db(12 * p) * (pro.serre ?? .3) * .8); fader.connect(k).connect(g).connect(sortie);
+    const g = gain(db(.6 * s * p) * db(12 * p) * (pro.serre ?? .3) * .8); fader.connect(k).connect(g).connect(finVoix);
   }
   if (aVoix && pro.refM) { const dose = gain(NORME / pro.refM); fond.connect(dose); batterie.connect(dose); detecteur(dose, .5, x => { const v = 20 * Math.log10(x / MOYEN + 1e-6); return v < -18 ? 0 : db(Math.max(-1.5, Math.min(2, v * .4)) * Math.min(1, (v + 18) / 8)) - 1; }, section.gain); } // refrain chargé : la voix monte avec lui
 
   /* réverb et écho */
   const retour = stereo(gain()), rBas = filtre('highpass', 240, 0, -3), rHaut = filtre('lowpass', 8500, 0, -3), dose = stereo(gain());
-  const respire = stereo(gain()); retour.connect(rBas).connect(rHaut).connect(dose).connect(respire).connect(attendre()).connect(sortie);
+  const respire = stereo(gain()); retour.connect(rBas).connect(rHaut).connect(dose).connect(respire).connect(attendre()).connect(finVoix);
   if (aVoix) detecteur(ecouteVoix, 5, x => db(-4.5 * presence(x)) - 1, respire.gain);
 
   const voix = new Map();

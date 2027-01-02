@@ -33,9 +33,15 @@ export function fondreTexte(base, ici, la) {
 }
 // La même piste changée des deux côtés : réglage par réglage. Ce que j'ai changé ici l'emporte, le reste vient de l'autre.
 const ENSEMBLE = ['morceaux', 'plage', 'plages', 'prises', 'compo', 'motif', 'cale', 'instrument', 'ajust']; // n'ont de sens qu'ensemble
+// Les retouches de l'ingé son : celles des deux côtés, sauf celles que l'un a enlevées.
+function fondreRetouches(b, i, l) {
+  const de = g => (Array.isArray(g?.l) ? g.l : []), a = (g, x) => de(g).some(r => r.x === x), t = [...de(l), ...de(i).filter(r => !a(l, r.x))].filter(r => !a(b, r.x) || (a(i, r.x) && a(l, r.x))).map(r => de(i).find(q => q.x === r.x) || r);
+  return t.length ? { o: (i || l).o, l: t.sort((x, y) => (x.k || 0) - (y.k || 0)) } : null;
+}
 export function fondrePiste(base, ici, la) {
   const b = JSON.parse(base), i = JSON.parse(ici), l = JSON.parse(la), change = k => JSON.stringify(b[k]) !== JSON.stringify(i[k]), son = ENSEMBLE.some(change), r = {};
   for (const k of new Set([...Object.keys(l), ...Object.keys(i)])) { const v = (ENSEMBLE.includes(k) ? son : change(k)) ? i[k] : l[k]; if (v !== undefined) r[k] = v; }
+  const inge = fondreRetouches(b.inge, i.inge, l.inge); if (inge) r.inge = inge; else delete r.inge;
   return JSON.stringify(r);
 }
 

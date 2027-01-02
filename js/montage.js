@@ -6,9 +6,15 @@ export function couper(p, m, t, id) {
   const d = t - m.debut;
   if (d < MINI || d > m.duree - MINI) return null;
   const droite = { ...m, id, debut: t, decalage: m.decalage + d, duree: m.duree - d };
-  m.duree = d; sansFin(m); sansDebut(droite);
+  partager(m, droite); m.duree = d; sansFin(m); sansDebut(droite);
   p.morceaux.splice(p.morceaux.indexOf(m) + 1, 0, droite);
   return droite;
+}
+
+// « rt » : ce que l'ingé son a fait à ce morceau (voir retouches.js). Une coupe à la main le partage : ce qui concerne le début reste à gauche, la fin va à droite.
+function partager(g, d) {
+  if (!g.rt) return; const { c, j, e, f, ...r } = g.rt, net = o => { const q = Object.entries(o).filter(x => x[1]); return q.length ? Object.fromEntries(q) : undefined; };
+  g.rt = net({ ...r, c, j }); d.rt = net({ ...r, e, f, s: j ? [...new Set([...(r.s || []), ...Object.keys(j)])] : r.s }); if (!g.rt) delete g.rt; if (!d.rt) delete d.rt;
 }
 
 // Transitions d'un morceau : entree / sortie (durées en secondes), styleE / styleS (sinon un simple fondu),
@@ -56,6 +62,7 @@ export function poser(p, m, nouvelId) {
   for (const o of [...p.morceaux]) {
     if (o === m || o.debut + o.duree <= a + 1e-6 || o.debut >= b - 1e-6) continue;
     const reste = o.debut + o.duree > b + MINI ? sansDebut({ ...o, id: nouvelId(), debut: b, decalage: o.decalage + b - o.debut, duree: o.debut + o.duree - b }) : null;
+    if (o.rt) partager(o.debut < a - MINI ? o : { rt: o.rt }, reste || {});
     if (reste) p.morceaux.push(reste);
     if (o.debut < a - MINI) { o.duree = a - o.debut; sansFin(o); } else effacer(p, o);
   }
