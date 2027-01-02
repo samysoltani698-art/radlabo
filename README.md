@@ -11,6 +11,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/tempo.js` : trouve le tempo et le premier temps d'une prod
 - `js/effets.js` : tous les effets d'une piste ; `js/presets.js` et `js/artistes.js` : le catalogue de presets
 - `js/maitre.js` : la finition du morceau entier ; `js/mixage.js` : le mixage automatique ; `js/mixages.js` : les types de mixage
+- `js/inge.js` : « Ingé son », mesure les défauts du morceau et les corrige ; `js/ingePanneau.js` : son écran
 - `js/instruments.js` : instruments, prises de notes, gammes et accords (seules les notes sont sauvegardées)
 - `js/boucles.js` : boucles toutes prêtes à empiler
 - `js/studio.js` : niveau « Studio » du nettoyage, qui rattrape un micro moyen

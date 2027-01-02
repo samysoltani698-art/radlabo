@@ -1,7 +1,7 @@
 // Calculs de l'autotune, à part, pour que l'écran reste fluide.
 import { suivre, corriger, voixExemple } from './autotune.js';
 import { nettoyer } from './nettoyage.js';
-import { embellir } from './studio.js';
+import { ausculter, embellir } from './studio.js';
 import { trouverTonalite } from './tonalite.js';
 
 const analyses = new Map(); // la hauteur d'une prise ne se mesure qu'une fois
@@ -12,6 +12,7 @@ const actions = {
     return corriger(x, taux, analyses.get(son), reglage);
   },
   nettoyer: ({ x, taux, force, de, a }) => nettoyer(x, taux, force, de, a, force === 'studio' ? embellir : null),
+  ausculter: ({ x, taux, de, a }) => ausculter(x, taux, de, a),
   tonalite: ({ x, taux }) => trouverTonalite(x, taux),
   exemple({ taux, niveau }) {
     exemple ??= { x: voixExemple(taux) };

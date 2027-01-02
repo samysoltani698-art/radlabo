@@ -117,3 +117,7 @@ dialog{background:var(--plaque);border-radius:16px 16px 0 0;box-shadow:0 -1px 0 
   body.studio:not(.prise) #message,body.studio:not(.texte):not(.prise) #message{bottom:72px}
 }
 .prise .piste>.ms,.prise #regle{pointer-events:none}.prise .piste>.ms{opacity:.45}
+/* Ingé son */
+.constats{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}#panneau-corps .constats li{display:flex;align-items:center;gap:12px;margin:0;padding:12px 12px 12px 14px;border-radius:12px;background:var(--noir);border-left:3px solid var(--or)}.constats div{flex:1;min-width:0}.constats b,.constats span{display:block;overflow-wrap:anywhere}.constats span{margin-top:3px;color:var(--gris);font-size:14px}.constats .pilule{flex:none;min-height:48px;padding:0 14px;border-radius:12px;font-size:15px}
+#panneau-corps .inge{margin-top:16px;background:var(--noir);color:var(--or-clair);box-shadow:inset 0 0 0 1.5px var(--or)}
+@media(max-width:350px){#panneau-corps .constats li{flex-direction:column;align-items:stretch}}

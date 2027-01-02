@@ -3,10 +3,10 @@ import { mixer } from './moteur.js';
 import { effetsDe, NEUTRE, pareils, regles } from './effets.js';
 import { mixageDe } from './mixages.js';
 import { MASTERS } from './maitre.js';
-const chante = p => p.genre === 'voix' && !p.corde; // une guitare enregistrée au micro n'est pas une voix
+export const chante = p => p.genre === 'voix' && !p.corde; // une guitare enregistrée au micro n'est pas une voix
 
-const souffler = () => new Promise(ok => setTimeout(ok));
-function filtrer(x, t, type, f, g, q) {
+export const souffler = () => new Promise(ok => setTimeout(ok));
+export function filtrer(x, t, type, f, g, q) {
   const A = 10 ** (g / 40), w = 2 * Math.PI * f / t, c = Math.cos(w), al = Math.sin(w) / 2 / q, y = new Float32Array(x.length), s = 2 * Math.sqrt(A) * al;
   let b, a;
   if (type === 'haut') { b = [(1 + c) / 2, -(1 + c), (1 + c) / 2]; a = [1 + al, -2 * c, 1 - al]; }
@@ -16,22 +16,28 @@ function filtrer(x, t, type, f, g, q) {
   for (let i = 0; i < x.length; i++) { const v = x[i], z = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y[i] = z; }
   return y;
 }
-// Volume perçu (LUFS), selon la norme BS.1770 : pondération de l'oreille, silences ignorés.
-export function sonie(canaux, taux) {
+// Énergie de chaque dixième de seconde, pondérée comme l'oreille (BS.1770) ou par un autre filtre.
+const oreille = (x, taux) => filtrer(filtrer(x, taux, 'plateau', 1682, 4, .707), taux, 'haut', 38, 0, .5);
+export function energies(canaux, taux, filtre = oreille) {
   const pas = Math.round(taux * .1), n = Math.floor(canaux[0].length / pas), e = new Float64Array(n);
-  for (const x of canaux) { const y = filtrer(filtrer(x, taux, 'plateau', 1682, 4, .707), taux, 'haut', 38, 0, .5); for (let k = 0; k < n; k++) { let s = 0; for (let i = k * pas, f = i + pas; i < f; i++) s += y[i] * y[i]; e[k] += s / pas; } }
-  const blocs = []; for (let k = 0; k + 4 <= n; k++) blocs.push((e[k] + e[k + 1] + e[k + 2] + e[k + 3]) / 4);
+  for (const x of canaux) { const y = filtre(x, taux); for (let k = 0; k < n; k++) { let s = 0; for (let i = k * pas, f = i + pas; i < f; i++) s += y[i] * y[i]; e[k] += s / pas; } }
+  return e;
+}
+// Volume perçu (LUFS), selon la norme BS.1770 : silences ignorés.
+export const sonie = (canaux, taux) => sonieDe(energies(canaux, taux));
+export function sonieDe(e) {
+  const n = e.length, blocs = []; for (let k = 0; k + 4 <= n; k++) blocs.push((e[k] + e[k + 1] + e[k + 2] + e[k + 3]) / 4);
   const moyenne = l => l.reduce((a, b) => a + b, 0) / l.length, L = v => -.691 + 10 * Math.log10(v);
   const forts = blocs.filter(v => v > 0 && L(v) > -70); if (!forts.length) return -Infinity;
   const seuil = L(moyenne(forts)) - 10; return L(moyenne(forts.filter(v => L(v) > seuil)));
 }
-const bande = (x, t, f, q) => { const y = filtrer(x, t, 'bande', f, 0, q); let s = 0; for (const v of y) s += v * v; return 10 * Math.log10(s / y.length + 1e-12); };
-const canaux = b => [b.getChannelData(0), b.getChannelData(1)];
-const borner = (v, a, b) => Math.min(b, Math.max(a, v));
-const demi = v => Math.round(v * 2) / 2;
+export const bande = (x, t, f, q) => { const y = filtrer(x, t, 'bande', f, 0, q); let s = 0; for (const v of y) s += v * v; return 10 * Math.log10(s / y.length + 1e-12); };
+export const canaux = b => [b.getChannelData(0), b.getChannelData(1)];
+export const borner = (v, a, b) => Math.min(b, Math.max(a, v));
+export const demi = v => Math.round(v * 2) / 2;
 
 // Les 25 secondes où il se passe le plus de choses : inutile d'écouter tout le morceau.
-function passage(pistes, sons, duree) {
+export function passage(pistes, sons, duree) {
   const long = 25; if (duree <= long) return [0, duree];
   let mieux = 0, ou = 0;
   for (let t = 0; t <= duree - long; t += 2) {

@@ -2,6 +2,7 @@
 // L'ordre : saturation, bruit et écho de pièce (nettoyage.js), couleur du micro, aigus manquants, régularité, « s » qui piquent.
 import { B, N, SAUT, FEN, fft, debruiter } from './nettoyage.js';
 import { preparerVoix } from './voix.js';
+import { reperer } from './bouche.js';
 
 // L'équilibre visé, par tiers d'octave, en dB : celui d'une voix enregistrée de près avec un bon micro.
 const BANDES = [100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000];
@@ -17,6 +18,17 @@ export function reparerSaturation(x) {
   if (l.length < 12) return { son: x, repares: 0 }; // quelques sommets seulement : c'est la voix, pas une saturation
   for (const [a, b, s] of l) { const p = a - 1, q = b + 1, n = q - p, d0 = Math.max(0, (x[p] - x[Math.max(0, p - 1)]) * s), d1 = Math.min(0, (x[q + 1] - x[q]) * s); for (let j = a; j <= b; j++) { const u = (j - p) / n, h = x[p] * (1 - 3 * u * u + 2 * u ** 3) + x[q] * (3 * u * u - 2 * u ** 3) + s * n * (d0 * u * (1 - u) ** 2 - d1 * u * u * (1 - u)); y[j] = s * borner(h * s, Math.abs(x[j]), haut * 1.8); } }
   return { son: y, repares: l.length };
+}
+
+// Écoute une prise brute, sans rien changer : sommets coupés, bruit entre les mots (dB sous la voix), respirations qui s'entendent.
+export function ausculter(brut, taux, de = 0, a = Infinity) {
+  const x = brut.subarray(Math.round(de * taux), Math.min(brut.length, Math.round(a * taux))); let haut = 0; for (const v of x) haut = Math.max(haut, Math.abs(v));
+  const o = { satures: haut > .6 ? reparerSaturation(x).repares : 0, bruit: null, souffles: 0, duree: Math.min(45, x.length / taux) };
+  const r = reperer(x.subarray(0, Math.round(45 * taux)), taux); if (!r) return o; // 45 secondes suffisent pour juger le micro et la pièce
+  const creux = []; for (let t = r.t0; t < r.t1; t++) if (!r.garde[t] && r.e[t] > -120) creux.push(r.e[t] - r.niveau);
+  if (creux.length > 50) o.bruit = rang(creux, .4);
+  for (let t = r.t0; t < r.t1;) { if (r.garde[t]) { t++; continue; } let q = 0; while (t < r.t1 && !r.garde[t]) { if (r.e[t] > r.niveau - 24) q++; t++; } if (q >= 12) o.souffles++; }
+  return o;
 }
 
 function spectre(x, taux) { // énergie de chaque fréquence, tranche par tranche
