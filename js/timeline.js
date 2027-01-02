@@ -46,11 +46,26 @@ export function suivre(t) {
   debutVue = t - visible() * .12; borner(); dessinerTout();
 }
 
-const TEINTES = { prod: ['#102a1b', '#1f5136', '#5fae82'], voix: ['#2a210d', '#54411a', '#d8ae4a'], batterie: ['#0c2628', '#1b4f52', '#7fd6d0'], instrument: ['#232a0c', '#47551a', '#c6de6a'], compo: ['#2b1c0c', '#5a3a17', '#f0a860'] }; // fond, fond choisi, dessin
+const TEINTES = { prod: ['#143d29', '#1d5a3b', '#62c48f'], voix: ['#43340f', '#66501a', '#ecc056'], batterie: ['#10393c', '#1b585c', '#7fd6d0'], instrument: ['#333d10', '#4f5f1b', '#c6de6a'], compo: ['#442a10', '#68421a', '#f0a860'], bruit: ['#2c2140', '#453463', '#b79af0'] }; // fond, fond choisi, dessin
+const TITRE = 17; // bandeau du nom, en haut d'un bloc
+const teintes = p => TEINTES[p.compo ? 'compo' : p.bruit ? 'bruit' : p.genre] || TEINTES.prod;
+export const teinteDe = p => teintes(p)[2];
+// Les mesures visibles : [numéro, position] tous les 1, 2, 4, 8… selon le zoom.
+function mesures(largeur, mini) {
+  const k = app.mesures?.(); if (!k) return null;
+  const b = 240 / k.bpm, px = largeur / visible(), v0 = depuis(); let n = 1; while (b * n * px < mini) n *= 2;
+  const l = []; for (let i = Math.max(0, Math.floor((v0 - k.premier) / b / n)) * n; k.premier + i * b < v0 + visible(); i += n) l.push([i, (k.premier + i * b - v0) * px]);
+  return { l, n, pas: b * n * px, temps: b * px / 4 };
+}
 export function dessinerPiste(p, bande) {
-  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, teinte = TEINTES[p.genre] || TEINTES.prod;
-  const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 8, haut = h - 38, k = direct ? enPrise.zoom || 1 : 1;
-  const gr = app.grille?.();
+  const { g, l, h } = toile(bande.querySelector('canvas')), enPrise = app.prise(), direct = p === enPrise?.piste, teinte = teintes(p);
+  const span = visible(), v0 = depuis(), parPx = span / l, bas = h - 5, haut = h - TITRE - 10, k = direct ? enPrise.zoom || 1 : 1;
+  const gr = app.grille?.(), me = !gr && mesures(l, 18);
+  if (me) for (const [i, x] of me.l) { // le quadrillage du studio : une mesure sur deux plus claire, les temps en zoomant
+    if (i / me.n % 2) { g.fillStyle = '#ffffff07'; g.fillRect(x, 0, me.pas, h); }
+    g.fillStyle = i % 4 ? '#1a2c22' : '#2b4a39'; g.fillRect(x, 0, 1, h);
+    if (me.n === 1 && me.temps > 12) { g.fillStyle = '#14221b'; for (let q = 1; q < 4; q++) g.fillRect(x + q * me.temps, 0, 1, h); }
+  }
   if (gr) { // pendant qu'on place une copie : les mesures et les temps
     const b = 60 / gr.bpm, n = b / parPx > 9 ? 1 : 4;
     for (let i = Math.ceil((v0 - gr.premier) / b / n) * n; gr.premier + i * b < v0 + span; i++) if (!(i % n)) { g.fillStyle = i % 4 ? '#163524' : '#3f7d5a'; if (b * n / parPx > 5) g.fillRect((gr.premier + i * b - v0) / parPx, 0, 1, h); }
@@ -60,26 +75,34 @@ export function dessinerPiste(p, bande) {
     const debut = debutDe(p, m), x0 = (debut - v0) / parPx, x1 = (debut + m.duree - v0) / parPx;
     if (x1 < 0 || x0 > l) continue;
     const vu = m.id && m.id === choisi;
-    g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9);
+    g.globalAlpha = p.muet ? .5 : 1;
+    g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 5);
     g.fillStyle = teinte[vu ? 1 : 0]; g.fill();
+    g.save(); g.clip(); // le bandeau avec le nom, qui reste lisible quand le bloc dépasse à gauche
+    g.fillStyle = direct ? '#ff4b3a' : p.muet ? '#5d6f65' : vu ? '#f4dc9a' : teinte[2]; g.fillRect(x0, 0, x1 - x0, TITRE);
+    const xt = Math.max(x0, 0) + 7; if (x1 - xt > 26) { g.font = '600 11px "Hanken Grotesk",sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#07110b'; g.beginPath(); g.rect(x0, 0, x1 - x0 - 5, TITRE); g.clip(); g.fillText(p.motif?.style || p.nom || '', xt, TITRE / 2 + 1); }
+    g.restore();
     const son = direct ? enPrise : app.sons.get(m.son);
     if (son?.pics) {
-      g.save(); g.clip();
+      g.save(); g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 5); g.clip();
       g.fillStyle = p.muet ? '#4d6457' : direct ? '#ff4b3a' : vu ? '#f4dc9a' : teinte[2];
       const fin = Math.min(son.boucle ? Infinity : son.pics.length, Math.floor((m.decalage + m.duree) * PICS_PAR_SECONDE)); // rien après la coupe
-      const pas = Math.max(3 * parPx, 1 / PICS_PAR_SECONDE); // en secondes
+      const pas = Math.max(parPx, 1 / PICS_PAR_SECONDE), milieu = bas - haut / 2, dessus = []; // en secondes ; une onde pleine, en miroir
       for (let q = Math.floor(Math.max(0, v0 - debut) / pas); q * pas < Math.min(m.duree, v0 + span - debut); q++) {
         let v = 0;
         const j0 = Math.floor((q * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6), j1 = Math.max(j0 + 1, Math.floor(((q + 1) * pas + m.decalage) * PICS_PAR_SECONDE + 1e-6));
         for (let j = Math.max(0, j0); j < j1 && j < fin; j++) v = Math.max(v, pic(son, j));
-        const t = Math.max(2, Math.min(1, v * k) * haut);
-        g.fillRect(x0 + q * pas / parPx, bas - (haut + t) / 2, Math.max(2, pas / parPx - 1), t);
+        dessus.push([x0 + (q + .5) * pas / parPx, Math.max(.6, Math.min(1, v * k) * haut / 2)]);
+      }
+      if (dessus.length) {
+        g.beginPath(); g.moveTo(dessus[0][0], milieu); for (const [x, t] of dessus) g.lineTo(x, milieu - t);
+        for (let q = dessus.length; q--;) g.lineTo(dessus[q][0], milieu + dessus[q][1]); g.closePath(); g.fill();
       }
       g.restore();
     }
     // Transitions : un coin sombre suit la courbe du fondu ; un losange marque deux morceaux mélangés.
     if (m.entree || m.sortie) {
-      g.save(); g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 9); g.clip();
+      g.save(); g.beginPath(); g.roundRect(x0 + .75, 1.5, Math.max(1, x1 - x0 - 1.5), h - 3, 5); g.clip();
       for (const [d, x, sens, style] of [[m.entree, x0, 1, m.styleE], [m.sortie, x1, -1, m.styleS]]) {
         if (!d) continue; const w = Math.min(d, m.duree) / parPx * sens;
         const trait = () => { for (let i = 0; i <= 12; i++) g.lineTo(x + w * i / 12, h - (h - 2) * Math.sin(Math.PI / 2 * i / 12)); };
@@ -89,13 +112,22 @@ export function dessinerPiste(p, bande) {
       g.restore();
     }
     if (m.lie && x0 > 0) { g.fillStyle = '#f4dc9a'; g.beginPath(); g.moveTo(x0, h / 2 - 9); g.lineTo(x0 + 8, h / 2); g.lineTo(x0, h / 2 + 9); g.lineTo(x0 - 8, h / 2); g.fill(); }
-    if (vu) { g.lineWidth = 2; g.strokeStyle = '#f4dc9a'; g.beginPath(); g.roundRect(x0 + 1.5, 2, Math.max(1, x1 - x0 - 3), h - 4, 8); g.stroke(); }
+    if (vu) { g.lineWidth = 2; g.strokeStyle = '#f4dc9a'; g.beginPath(); g.roundRect(x0 + 1.5, 2, Math.max(1, x1 - x0 - 3), h - 4, 5); g.stroke(); }
+    g.globalAlpha = 1;
   }
 }
 
 function dessinerRegle() {
   const { g, l, h } = toile(app.regle), span = visible(), v0 = depuis();
   if (!l) return;
+  const me = mesures(l, 34); app.unite.textContent = me ? 'Mesures' : 'Temps';
+  const tx = (app.position() - v0) / span * l;
+  if (me) for (const [i, x] of me.l) {
+    g.fillStyle = '#3f6b52'; g.fillRect(x, h - 9, 1, 9); g.font = '600 12px "Chakra Petch",sans-serif'; g.textBaseline = 'middle';
+    if (x < l - 22) { g.fillStyle = i % 4 ? '#7d9186' : '#dfe9e1'; g.fillText(i + 1, x + 4, h / 2); }
+  }
+  if (!app.prise()) { g.fillStyle = '#f4dc9a'; g.beginPath(); g.moveTo(tx - 6, h - 8); g.lineTo(tx + 6, h - 8); g.lineTo(tx, h); g.fill(); }
+  if (me) return;
   const pas = [.5, 1, 2, 5, 10, 15, 30, 60, 120].find(p => p / span * l > 44) || 240;
   g.font = '500 12px "Chakra Petch",sans-serif'; g.textBaseline = 'middle';
   for (let i = Math.ceil(v0 / pas); i * pas <= v0 + span; i++) {
@@ -106,6 +138,7 @@ function dessinerRegle() {
   }
 }
 
+export const marquer = () => dessinerRegle();
 export function dessinerTout() {
   const bandes = app.conteneur.querySelectorAll('.bande');
   app.pistes().forEach((p, i) => bandes[i] && dessinerPiste(p, bandes[i]));
@@ -118,6 +151,11 @@ export function brancherTimeline(options) {
   const bande = e => e.target.closest?.('.bande');
   const instant = (e, r = geste.cadre) => depuis() + (e.clientX - r.left) / r.width * visible();
   let boucle;
+  // La règle : toucher ou glisser pour se déplacer dans le morceau.
+  app.regle.addEventListener('pointerdown', e => {
+    if (app.occupe() || app.prise() || e.button) return; const r = app.regle.getBoundingClientRect(), aller = (e, fini) => app.defiler(Math.max(0, Math.min(total(), instant(e, r))), fini);
+    app.regle.setPointerCapture(e.pointerId); aller(e); app.regle.onpointermove = e => aller(e); app.regle.onpointerup = app.regle.onpointercancel = e => { app.regle.onpointermove = app.regle.onpointerup = app.regle.onpointercancel = null; aller(e, true); };
+  });
 
   function glisser(maintenant) { // appelé à chaque image pendant un déplacement
     if (geste?.mode !== 'morceau') return;

@@ -1,4 +1,5 @@
 // Écran principal : relie les boutons, le moteur audio et la sauvegarde.
+import { boutonsMS, hauteurVu, monterConsole } from './console.js';
 import * as moteur from './moteur.js';
 import * as stockage from './stockage.js';
 import * as micro from './micro.js';
@@ -821,7 +822,43 @@ function reglageCalage(p, corps) {
 }
 
 /* ---------- affichage ---------- */
+// « Solo » reste un choix d'écoute : il s'efface quand une piste arrive, pour ne jamais la laisser muette.
+const seuls = new Set(); let connues = new Set(), finPrise = false;
+function suivreSeuls() {
+  const ids = new Set(projet.pistes.map(p => p.id)), neuve = [...ids].some(id => !connues.has(id));
+  if (neuve || (finPrise && !prise)) seuls.clear(); for (const id of seuls) if (!ids.has(id)) seuls.delete(id);
+  connues = ids; finPrise = !!prise; moteur.ecouterSeuls(seuls);
+}
+const iconeDe = p => (p.corde || (p.genre === 'instrument' && cordeDe(p)) ? '#i-guitare' : { voix: '#i-micro', batterie: '#i-beat', instrument: '#i-clavier' }[p.genre] || (p.compo ? '#i-atelier' : '#i-prod'));
+const titreDe = p => (p.genre === 'voix' ? p.role || 'Voix' : p.genre === 'batterie' ? 'Batterie' : p.genre === 'instrument' ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'FX' : 'Prod');
+const tranches = {
+  pistes: () => projet.pistes, icone: iconeDe, nomDe: titreDe, teinte: p => timeline.teinteDe(p), seuls,
+  regler: p => moteur.regler(p), valider: () => { redessiner(); valider(); }, permis: p => !duo || duo.permis(p.id) || !duo.demander([p.id]) && false,
+  cote: (p, v) => { p.effets = { ...(p.effets || {}), cote: v }; },
+  muet: p => { p.muet = !p.muet; moteur.regler(p); valider(); rafraichirTranches(); },
+  solo: p => { if (!seuls.delete(p.id)) seuls.add(p.id); for (const x of projet.pistes) moteur.regler(x); rafraichirTranches(); },
+  ouvrir: p => reglages(p), auto: () => panneauMixage(), finition: () => projet.maitre?.style || 'Brute',
+};
+let pupitre = null;
+function rafraichirTranches() { const g = $('panneau-corps').querySelector('.console')?.scrollLeft; afficher(); if (pupitre?.dans()) { panneauConsole(); $('panneau-corps').querySelector('.console').scrollLeft = g; } }
+function panneauConsole() {
+  if (occupe) return;
+  if (!projet.pistes.length) return dire('Importe une prod ou enregistre ta voix d\'abord.');
+  const c = ouvrirPanneau('Console'); $('ecouter').hidden = !duree(); pupitre = monterConsole(c, tranches);
+}
+// Les aiguilles : montent d'un coup, redescendent doucement.
+const aiguilles = new Map(); let bougent = false;
+function vumetres(temps) {
+  const joue = moteur.joue(); if (!joue && !bougent) return;
+  bougent = false;
+  const suivre = (id, v) => { const n = Math.max(v, (aiguilles.get(id) || 0) * .87), r = n < .004 ? 0 : n; aiguilles.set(id, r); if (r) bougent = true; return r; };
+  const niveaux = new Map(projet.pistes.map(p => [p.id, suivre(p.id, moteur.niveauPiste(p.id))])), sortie = suivre('', moteur.niveau());
+  for (const e of document.querySelectorAll('.piste > .vu-v')) e.firstChild.style.setProperty('--n', hauteurVu(niveaux.get(e.parentNode.dataset.id) || 0));
+  $('e-vu').style.setProperty('--n', hauteurVu(sortie));
+  if (pupitre) pupitre.dans() ? pupitre.montrer(id => niveaux.get(id) || 0, sortie, temps) : (pupitre = null);
+}
 function afficher() {
+  suivreSeuls();
   const vide = accueil;
   if (pose && (accueil || prise || !ouPose())) finPose();
   localStorage.setItem('radlabo-ouvert', accueil ? '' : projet.id);
@@ -845,8 +882,8 @@ function afficher() {
   for (const p of prise ? [...projet.pistes.filter(x => x !== prise.cible || x.morceaux.length), prise.piste] : projet.pistes) {
     const voix = p.genre === 'voix', beat = p.genre === 'batterie', d = document.createElement('div');
     const jeuP = p.genre === 'instrument'; d.className = 'piste' + (voix ? ' voix' : beat ? ' batterie' : jeuP ? ' instrument' : p.compo ? ' compo' : '') + (p.muet ? ' muette' : '');
-    d.innerHTML = '<button><svg><use href="' + (p.corde || (jeuP && cordeDe(p)) ? '#i-guitare' : voix ? '#i-micro' : beat ? '#i-beat' : jeuP ? '#i-clavier' : p.compo ? '#i-atelier' : '#i-prod') + '"/></svg><span></span></button><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
-    d.querySelector('button span').textContent = p.muet ? 'Muette' : voix ? p.role || 'Voix' : beat ? 'Batterie' : jeuP ? 'Joué' : p.compo ? 'Atelier' : p.bruit ? 'FX' : 'Prod';
+    d.innerHTML = '<button><svg><use href="' + iconeDe(p) + '"/></svg><span></span></button><div class="ms"></div><div class="vu-v"><i></i></div><div class="bande"><canvas></canvas><span class="nom"></span><i class="tete-lecture"></i></div>';
+    d.querySelector('button span').textContent = titreDe(p); d.dataset.id = p.id; d.style.setProperty('--t', timeline.teinteDe(p)); d.querySelector('.ms').append(...boutonsMS(p, tranches)); d.classList.toggle('tue', !!seuls.size && !seuls.has(p.id));
     d.querySelector('button').setAttribute('aria-label', 'Réglages de ' + p.nom);
     d.classList.toggle('armee', voix && p.id === armee && !prise); if (voix && !p.morceaux.length && !prise) d.classList.add('libre');
     d.querySelector('button').onclick = () => reglages(p);
@@ -869,6 +906,7 @@ function image(temps) {
   requestAnimationFrame(image);
   const total = longueur();
   if (prise) suivrePrise(total);
+  vumetres(temps);
   if (jeu?.pret && !moteur.joue()) finirJeu();
   if (!prise && !jeu && total && moteur.joue() && moteur.ou() >= total + queue(projet.pistes)) { moteur.arreter(); moteur.allerA(0); etatLecture(); if (boucler && $('panneau').open) lire(); }
   const t = Math.min(total, moteur.ou()), part = total ? t / total : 0;
@@ -882,10 +920,14 @@ function image(temps) {
   $('temps-texte').textContent = horloge(t);
   $('compte').hidden = !(compte && vueTexte); $('compte').textContent = compte;
   $('duree').textContent = total ? horloge(total) : '';
+  const bt = projet.tempo ? Math.floor((t - (projet.premier || 0)) * projet.tempo / 60 + 1e-4) : null;
+  $('e-mesure').textContent = bt === null ? '–' : bt < 0 ? '0' : `${Math.floor(bt / 4) + 1}.${bt % 4 + 1}`;
+  $('e-tempo').textContent = projet.tempo ? Math.round(projet.tempo) : '–'; $('e-cle').textContent = projet.cle && projet.cle.gamme !== 'toutes' ? NOTES[projet.cle.note] + (projet.cle.gamme === 'mineur' ? ' m' : '') : '–';
   $('anneau').setAttribute('aria-valuemax', Math.round(total));
   $('anneau').setAttribute('aria-valuenow', Math.round(t));
   $('anneau').setAttribute('aria-valuetext', `${horloge(t)} sur ${horloge(total)}`);
   const ou = (t - timeline.depuis()) / timeline.visible();
+  if (!accueil) timeline.marquer();
   document.querySelectorAll('.tete-lecture').forEach(e => { e.style.left = ou * 100 + '%'; e.hidden = ou < 0 || ou > 1; });
   $('couper').disabled = !coupeIci();
   montrerPas(t);
@@ -1106,13 +1148,14 @@ timeline.brancherTimeline({
     for (let t = projet.premier || 0; t < longueur() + 30; t += b) r.push(t);
     return r;
   },
-  grille: () => pose?.g,
+  grille: () => pose?.g, mesures: () => (projet.tempo ? { bpm: projet.tempo, premier: projet.premier || 0 } : null), unite: $('unite'),
   pose: (m, origine) => { // la copie glissée au doigt se cale toute seule
     if (!pose?.ids.includes(m.id)) return false;
     const ecart = m.debut - origine; m.debut = origine; bougerPose(ouPose().t + ecart, false, jouaitAvant); return true;
   },
   change: () => { dernierDessin = ''; $('moins').disabled = timeline.zoome() === 1; },
   toucher: t => { if (pose) return bougerPose(t); deplacer(t); finDeplacement(); etatEdition(); },
+  defiler: (t, fini) => { if (pose) return fini && bougerPose(t); deplacer(t); if (fini) { finDeplacement(); etatEdition(); } },
   debutGeste: () => { jouaitAvant = moteur.joue(); pause(); },
   finGeste: () => { apresMontage(); if (jouaitAvant) lire(); },
 });
@@ -2175,7 +2218,7 @@ function reglageVolume(p, corps) {
 
 /* ---------- branchements ---------- */
 $('lecture').onclick = $('centre').onclick = basculer;
-$('logo').onclick = allerAccueil;
+$('logo').onclick = allerAccueil; $('console').onclick = panneauConsole;
 $('nom-projet').onclick = () => renommer(projet);
 $('ecouter').onclick = basculer;
 $('debut').onclick = () => { deplacer(0); finDeplacement(); };

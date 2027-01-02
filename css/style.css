@@ -319,25 +319,9 @@ body:not(.studio) #message{bottom:calc(84px + var(--bas))}
 .membre{margin-top:14px}#panneau-corps .membre p{margin:2px 0 0;color:var(--encre);overflow-wrap:anywhere}.signal{margin-top:14px;padding:14px 16px;border-radius:20px;background:var(--noir)}#panneau-corps .signal p{margin:6px 0;color:var(--encre);overflow-wrap:anywhere}
 .ecrire{position:sticky;bottom:0;display:flex;gap:8px;margin-top:16px;padding-top:8px}#panneau-corps .ecrire input{flex:1;min-width:0;margin:0}.ecrire .pilule{min-height:58px;border-radius:18px;background:var(--or);color:#171104}
 @media(min-width:700px){body:not(.studio) main{max-width:640px}.defile{flex-wrap:wrap;overflow:visible}.tuile{flex:1 1 170px}}
-@media(min-width:900px){
-  body.studio main{max-width:1180px;display:grid;grid-template-columns:340px 1fr;gap:40px;align-items:start;margin-top:3vh}
-  body.studio #cadran,body.studio.prise #cadran{width:340px}
-  body.texte main{grid-template-columns:minmax(380px,1fr) 1fr}
-  #mots,.prise #mots{height:62dvh}
-  .piste{height:112px;grid-template-columns:100px 1fr}#regle{width:calc(100% - 100px);margin-left:100px}
-}
 @media(orientation:landscape) and (max-height:500px){
-  body.studio main{max-width:none;display:grid;grid-template-columns:230px 1fr;align-items:start}
-  body.texte main{grid-template-columns:1.3fr 1fr}#mots,.prise #mots{height:44dvh;min-height:120px}
   body:not(.studio) #cadran{display:none}
   #menu button{min-height:44px;grid-auto-flow:column;gap:8px}body:not(.studio) main{padding-bottom:calc(76px + var(--bas))}
-  body.studio #cadran,body.studio.prise #cadran{width:min(230px,48dvh)}
-  body.studio main{padding-bottom:104px}
-  body.studio:not(.prise):not(.texte) #transport{z-index:1;right:auto;width:300px;gap:18px;padding:10px 12px calc(10px + var(--bas));background:none}
-  body.studio:not(.prise):not(.texte)::after{content:"";position:fixed;inset:auto 0 0;height:calc(92px + var(--bas));background:var(--noir);z-index:0}
-  .rond{width:56px;height:56px}#rec{width:72px;height:72px}#rec i{width:50px;height:50px}
-  #edition{left:300px;bottom:calc(16px + var(--bas))}
-  body.studio:not(.texte):not(.prise) #message{bottom:calc(100px + var(--bas))}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 

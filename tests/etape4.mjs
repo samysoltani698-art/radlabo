@@ -49,7 +49,7 @@ await p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q
 await p.reload(); await p.waitForSelector('.piste'); await p.waitForTimeout(300); assert.equal(await p.textContent('#nom-projet'), 'Nuit verte type beat'); ok('ton projet actuel est retrouvé et reçoit un nom');
 
 /* effets à l'écran */
-await p.locator('.piste button').tap(); await p.getByRole('tab', { name: 'Effets' }).click(); await p.waitForTimeout(250);
+await p.locator('.piste > button').tap(); await p.getByRole('tab', { name: 'Effets' }).click(); await p.waitForTimeout(250);
 assert.equal(await p.getAttribute('.styles button >> nth=0', 'aria-pressed'), 'true'); assert(await p.isHidden('#fx-vitesse'));
 await p.tap('#ecouter'); await p.waitForTimeout(500); assert.equal(await p.getAttribute('#ecouter', 'aria-label'), 'Pause');
 await p.click('text=Lointain'); await p.waitForTimeout(200); assert.equal((await effets()).reverb, 40); await p.fill('#fx-echo', '40'); await p.waitForTimeout(200); assert(await p.isVisible('#fx-vitesse')); assert.equal(await p.locator('.styles [aria-pressed=true]').count(), 0); await vue('e4-effets');

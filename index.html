@@ -20,6 +20,7 @@
 <link rel="apple-touch-icon" href="icons/icone-180.png">
 <link rel="preload" href="fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/studio.css">
 </head>
 <body>
 <svg hidden>
@@ -52,7 +53,8 @@
   <symbol id="i-bulle" viewBox="0 0 24 24"><path d="M4 5.5h16v11H12l-4.5 4v-4H4zM8.5 11h.01M12 11h.01M15.5 11h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-coeur" viewBox="0 0 24 24"><path d="M12 20S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 8.5 2.7C20.5 15 12 20 12 20z" fill="var(--plein,none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   <symbol id="i-cloche" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
-  <symbol id="i-mixage" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 4v16M12 4v16M18 4v16" opacity=".5"/><path d="M3.5 14.5h5M9.5 8h5M15.5 16h5" stroke-width="4"/></g></symbol>
+  <symbol id="i-console" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4v16M12 4v16M20 4v16"/><path d="M2 15h4M10 8h4M18 13h4" stroke-width="4"/></symbol>
+<symbol id="i-mixage" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 4v16M12 4v16M18 4v16" opacity=".5"/><path d="M3.5 14.5h5M9.5 8h5M15.5 16h5" stroke-width="4"/></g></symbol>
   <symbol id="i-bruit" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
   <symbol id="i-convertir" viewBox="0 0 24 24"><path d="M4 9h14l-4-4.5M20 15H6l4 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-casque" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="2.5" y="13.5" width="5" height="7.5" rx="2" fill="currentColor"/><rect x="16.5" y="13.5" width="5" height="7.5" rx="2" fill="currentColor"/></symbol>
@@ -80,6 +82,7 @@
       <span id="temps">0:00</span>
       <span id="duree"></span>
     </button>
+    <div id="ecran" aria-hidden="true"><div><b id="e-mesure"></b><small>Mesure</small></div><div><b id="e-tempo"></b><small>BPM</small></div><div><b id="e-cle"></b><small>Ton</small></div><i id="e-vu"><b></b></i></div>
   </section>
 
   <section id="paroles" hidden>
@@ -125,8 +128,9 @@
     <button class="pilule" id="texte" aria-pressed="false"><svg><use href="#i-texte"/></svg>Texte</button>
     <button class="pilule" id="tempo"><svg><use href="#i-tempo"/></svg><span>Tempo</span></button>
     <button class="pilule" id="mixage"><svg><use href="#i-mixage"/></svg>Mixage</button>
+    <button class="pilule" id="console"><svg><use href="#i-console"/></svg>Console</button>
     </div>
-    <canvas id="regle" aria-hidden="true"></canvas>
+    <div class="ligne-regle"><span id="unite" aria-hidden="true"></span><canvas id="regle" aria-hidden="true"></canvas></div>
     <div id="pistes"></div>
     <button id="piste-voix"><svg><use href="#i-micro"/></svg>Lead, topline, backs, ad-libs…</button>
     <button id="duo-inviter"><svg><use href="#i-duo"/></svg>Inviter un ami en Duo</button>

@@ -152,7 +152,7 @@ const BANDES = [['graves', 'lowshelf', 160], ['mediums', 'peaking', 1500, .7], [
 const forme = e => [...MODULES.filter(([cle]) => e[cle]).map(([cle, , detail]) => cle + (detail ? detail(e) : '')), ...BANDES_PLUS.filter(([cle]) => e[cle]).map(x => x[0]), e.lieu, e.echo ? 'echo' + e.pingpong : ''].join();
 
 // La « table de mixage » : sert à la lecture et à l'export.
-export function creerTable(c, sortie, gainDe) {
+export function creerTable(c, sortie, gainDe, mesurer = false) { // mesurer : un vumètre par piste, seulement à l'écoute
   const reverbs = new Map(), pistes = new Map();
   const versReverb = lieu => { // les pistes d'un même lieu partagent la même pièce
     if (!reverbs.has(lieu)) { const r = c.createConvolver(); r.buffer = salle(c, lieu); r.connect(sortie); reverbs.set(lieu, r); }
@@ -190,6 +190,7 @@ export function creerTable(c, sortie, gainDe) {
   }
   function ajouter(p) {
     const e = reglesDe(p, gainDe), entree = c.createGain(), s = { entree, chaine: chaine(e) };
+    if (mesurer) { s.vu = c.createAnalyser(); s.vu.fftSize = 512; s.chaine.fin.connect(s.vu); }
     entree.gain.value = e.avant; entree.connect(s.chaine.tete);
     pistes.set(p.id, s);
     return entree;
@@ -201,7 +202,7 @@ export function creerTable(c, sortie, gainDe) {
     s.entree.gain.setTargetAtTime(e.avant, c.currentTime, .02);
     if (s.chaine.forme === forme(e)) return s.chaine.regler(e);
     const vieille = s.chaine; // un effet apparaît ou disparaît : on passe à une nouvelle chaîne, en fondu
-    s.chaine = chaine(e); s.entree.connect(s.chaine.tete);
+    s.chaine = chaine(e); s.entree.connect(s.chaine.tete); if (s.vu) s.chaine.fin.connect(s.vu);
     vieille.fin.gain.setTargetAtTime(0, c.currentTime, .012); s.chaine.tete.gain.setValueAtTime(0, c.currentTime); s.chaine.tete.gain.linearRampToValueAtTime(1, c.currentTime + .04);
     setTimeout(() => { try { s.entree.disconnect(vieille.tete); } catch {} vieille.fermer(); }, 120);
   }
@@ -210,5 +211,10 @@ export function creerTable(c, sortie, gainDe) {
     for (const r of reverbs.values()) r.disconnect();
     pistes.clear();
   }
-  return { ajouter, regler, fermer, entree: id => pistes.get(id)?.entree };
+  const bloc = new Uint8Array(512);
+  function niveau(id) {
+    const a = pistes.get(id)?.vu; if (!a) return 0;
+    a.getByteTimeDomainData(bloc); let m = 0; for (const v of bloc) m = Math.max(m, Math.abs(v - 128)); return m < 2 ? 0 : m / 128;
+  }
+  return { ajouter, regler, fermer, niveau, entree: id => pistes.get(id)?.entree };
 }

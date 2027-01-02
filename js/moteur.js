@@ -148,6 +148,10 @@ export function clic(quand, aigu) {
 export const force = p => p.volume;
 export const debutDe = (p, m) => m.debut - (p.ajust || 0);
 const gainDe = p => (p.muet ? 0 : force(p));
+// « Solo » : un choix d'écoute, jamais appliqué à l'export.
+let seuls = new Set();
+export const ecouterSeuls = s => { seuls = s; };
+const gainEcoute = p => (seuls.size && !seuls.has(p.id) ? 0 : gainDe(p));
 
 // Autotune : la version corrigée est rangée à côté de l'originale. « avant » fait réentendre l'originale.
 let avant = false;
@@ -248,7 +252,7 @@ export async function jouer(pistes, sons, depuis, dans = .06, final = null) {
   position = depuis;
   depart = ac.currentTime + dans;
   maitre = final && creerMaitre(ac, sortie, final); lus = sons;
-  table = creerTable(ac, maitre || sortie, gainDe);
+  table = creerTable(ac, maitre || sortie, gainEcoute, true);
   for (const p of pistes) avances.set(p.id, avanceDe(p));
   for (const p of pistes) lancer(p, table.ajouter(p), sons, depuis, depart);
   enLecture = true;
@@ -278,6 +282,7 @@ export function regler(p) { // volume et effets, en pleine lecture
   if (avances.get(p.id) !== avanceDe(p)) { avances.set(p.id, avanceDe(p)); remplacer(p, lus); } // garde la piste calée
 }
 
+export const niveauPiste = id => (enLecture && table ? table.niveau(id) : 0);
 export function niveau() {
   if (!enLecture) return 0;
   analyse.getByteTimeDomainData(tampon);

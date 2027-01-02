@@ -72,10 +72,10 @@ const T = await p.evaluate(async () => { const t = await import('./js/timeline.j
 await p.tap('#lecture'); await p.waitForTimeout(500); await p.tap('#lecture');
 while (!await p.isDisabled('#moins')) await p.tap('#moins');
 // Piste entière : supprimer, annuler, recharger ; les sons inutiles partent au redémarrage.
-await p.locator('.piste button').last().tap(); await p.click('text=Supprimer'); assert.equal(await nb(), 1); await p.click('#message-action'); assert.equal(await nb(), 2); ok('piste supprimée puis récupérée avec le bouton du message');
+await p.locator('.piste > button').last().tap(); await p.click('text=Supprimer'); assert.equal(await nb(), 1); await p.click('#message-action'); assert.equal(await nb(), 2); ok('piste supprimée puis récupérée avec le bouton du message');
 const nbSons = () => p.evaluate(() => new Promise(r => { const q = indexedDB.open('radlabo'); q.onsuccess = () => { const k = q.result.transaction('sons').objectStore('sons').count(); k.onsuccess = () => r(k.result); }; }));
 const avant = await projet(); await p.reload(); await p.waitForSelector('.piste'); await p.waitForTimeout(600); assert.deepEqual(await projet(), avant); assert.equal(await nbSons(), 2);
-await p.locator('.piste button').last().tap(); await p.click('text=Supprimer'); await p.waitForTimeout(500); assert.equal(await nbSons(), 2); await p.reload(); await p.waitForSelector('.piste'); await p.waitForTimeout(700); assert.equal(await nbSons(), 1); ok('montage sauvegardé, sons inutiles nettoyés au redémarrage');
+await p.locator('.piste > button').last().tap(); await p.click('text=Supprimer'); await p.waitForTimeout(500); assert.equal(await nbSons(), 2); await p.reload(); await p.waitForSelector('.piste'); await p.waitForTimeout(700); assert.equal(await nbSons(), 1); ok('montage sauvegardé, sons inutiles nettoyés au redémarrage');
 // Voix : le niveau ne change pas après coupe + redémarrage.
 await p.evaluate(() => { localStorage.setItem('radlabo-calage-vu', 1); faux.retard = .05; faux.gain = .01; });
 await p.tap('#rec'); await p.waitForFunction(() => document.body.classList.contains('prise') && !document.body.classList.contains('decompte')); await p.waitForTimeout(3000); await p.tap('#rec'); await p.waitForSelector('text=Prise gardée');

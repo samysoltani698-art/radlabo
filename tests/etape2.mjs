@@ -69,9 +69,9 @@ const n = await p.evaluate(async () => {
 console.log('  voix iPhone simulée :', Object.entries(n).map(([k, v]) => k + ' ' + v.toFixed(4)).join(', '));
 assert(n.fort > .13 && n.doux > .07 && n.souffle < .02 && n.max < .971); ok('voix très faible remontée malgré un choc, sans saturer');
 // À l'écoute, la voix seule doit être aussi forte que la prod seule.
-const sortie = async muette => { await p.locator('.piste button').nth(muette).tap(); await p.click('text=Rendre muette'); await p.click('#fermer'); await p.tap('#debut'); await p.tap('#lecture');
+const sortie = async muette => { await p.locator('.piste > button').nth(muette).tap(); await p.click('text=Rendre muette'); await p.click('#fermer'); await p.tap('#debut'); await p.tap('#lecture');
   const x = await p.evaluate(async () => { const m = await import('./js/moteur.js'); let x = 0; for (let i = 0; i < 110; i++) { x = Math.max(x, m.niveau()); await new Promise(r => setTimeout(r, 12)); } return x; });
-  await p.tap('#lecture'); await p.locator('.piste button').nth(muette).tap(); await p.click('text=Remettre le son'); await p.click('#fermer'); return x; };
+  await p.tap('#lecture'); await p.locator('.piste > button').nth(muette).tap(); await p.click('text=Remettre le son'); await p.click('#fermer'); return x; };
 const voixSeule = await sortie(0), prodSeule = await sortie(1); console.log('  sortie : voix', voixSeule.toFixed(2), '| prod', prodSeule.toFixed(2));
 assert(voixSeule > prodSeule * .5); ok('voix audible à la lecture');
 await p.tap('#texte'); assert.equal(await pistes(), 2); await p.waitForTimeout(300); await vue('e2-studio');
@@ -82,7 +82,7 @@ await p.waitForFunction(() => document.body.classList.contains('prise') && !docu
 await vue('e2-prise'); await p.tap('#rec'); await message('Prise gardée');
 e = await ecarts(); assert(e.debut > 2 && e.debut < 3); assert(e.res.length && e.res.every(x => Math.abs(x) < 3), JSON.stringify(e)); ok('prise au milieu du morceau, calée aussi');
 /* calage à l'oreille */
-await p.locator('.piste button').last().tap(); await p.getByRole('tab', { name: 'Calage' }).click(); const tard = p.getByRole('button', { name: 'Plus tard', exact: true }); await tard.click(); await tard.click(); await p.waitForTimeout(200); await vue('e2-reglages');
+await p.locator('.piste > button').last().tap(); await p.getByRole('tab', { name: 'Calage' }).click(); const tard = p.getByRole('button', { name: 'Plus tard', exact: true }); await tard.click(); await tard.click(); await p.waitForTimeout(200); await vue('e2-reglages');
 let e3 = await ecarts(); assert(Math.abs(e3.res[0] - e.res[0] - 20) < 1);
 await p.click('text=Garder pour'); e3 = await ecarts(); assert(Math.abs(e3.res[0] - e.res[0] - 20) < 1);
 assert(Math.abs(await p.evaluate(() => +localStorage.getItem('radlabo-calage') * 1000) - (mesure - 20)) < 1); await p.click('#fermer'); ok('calage à l\'oreille, gardé pour la suite');
