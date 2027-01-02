@@ -10,6 +10,7 @@ Studio musical de poche, en français, pour téléphone et PC. Application web i
 - `js/batterie.js` : styles de batterie et sons fabriqués par calcul
 - `js/tempo.js` : trouve le tempo et le premier temps d'une prod
 - `js/effets.js` : tous les effets d'une piste ; `js/presets.js` et `js/artistes.js` : le catalogue de presets
+- `js/glitch.js` : les glitchs de la voix (bégaiements, envers, sauts…) ; `js/glitchPanneau.js` : leur onglet
 - `js/maitre.js` : la finition du morceau entier ; `js/mixage.js` : le mixage automatique ; `js/mixages.js` : les types de mixage
 - `js/inge.js` : « Ingé son », mesure les défauts du morceau et les corrige ; `js/ingePanneau.js` : son écran
 - `js/placement.js` : écoute les mots et les phrases d'une voix, trouve ce qui tombe à côté du temps, les mots trop longs ou coupés, et les passages où un effet va bien (calculé dans `js/autotune.worker.js`)

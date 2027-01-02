@@ -69,12 +69,14 @@ export function poser(p, m, nouvelId) {
   p.morceaux.sort((x, y) => x.debut - y.debut);
 }
 
+// Les glitchs posés sur un mot voyagent avec le morceau ; on ne garde que ceux qui tombent dedans.
+const coupsDe = m => (m.coups || []).filter(c => c.t > m.decalage - .05 && c.t < m.decalage + m.duree);
 // Deux morceaux qui se suivent parfaitement sont lus d'un trait : une coupe seule ne s'entend pas.
 export function souder(morceaux) {
   const r = [];
   for (const m of [...morceaux].sort((a, b) => a.debut - b.debut)) {
     const d = r.at(-1);
-    if (d && suite(d, m) && !d.sortie && !m.entree && !m.lie) { d.duree = m.debut + m.duree - d.debut; if (m.sortie) Object.assign(d, { sortie: m.sortie, styleS: m.styleS, repet: m.repet }); }
+    if (d && suite(d, m) && !d.sortie && !m.entree && !m.lie) { if (d.coups || m.coups) d.coups = [...coupsDe(d), ...coupsDe(m).filter(c => !coupsDe(d).some(x => x.t === c.t))]; d.duree = m.debut + m.duree - d.debut; if (m.sortie) Object.assign(d, { sortie: m.sortie, styleS: m.styleS, repet: m.repet }); }
     else r.push({ ...m });
   }
   return r;

@@ -3,6 +3,7 @@ import { adoucir } from './voix.js';
 import { preparer } from './montage.js';
 import { creerTable, queue, avanceDe } from './effets.js';
 import { creerMaitre, retardDe } from './maitre.js';
+import { aGlitch, versionGlitch } from './glitch.js';
 import { chante, creerPupitre, lireSuivi, limiter, PAS_SUIVI } from './pupitre.js';
 
 export const DUREE_MAX = 10 * 60; // secondes, pour ne pas saturer la mémoire d'un téléphone
@@ -167,6 +168,12 @@ export function comparer(oui) { avant = oui; }
 // « brut » : réentendre la voix avant le nettoyage.
 export const tamponDe = (p, son) => (avant !== 'brut' && ((p.accord && !avant && son.corrige?.tampon) || (p.propre && son.propre?.tampon))) || son.tampon;
 
+// Ce qu'on entend d'un morceau : la voix avec ses glitchs s'il y en a. « de » : où commence ce son dans la prise.
+export function voixJouee(p, son, m) {
+  const tampon = tamponDe(p, son); if (!chante(p) || son.boucle || !aGlitch(p, m)) return { tampon, de: 0 };
+  try { return versionGlitch(tampon, (p.propre && son.propre?.tampon) || son.tampon, p, m); } catch (e) { console.warn(e); return { tampon, de: 0 }; }
+}
+
 const FERME = 220, OUVERT = 19000, ECHO_QUEUE = 4;
 // Un bout de fondu à puissance constante : de la fraction a à la fraction b.
 const courbeFondu = (a, b, sort) => Float32Array.from({ length: 48 }, (_, i) => { const x = a + (b - a) * i / 47; return Math.sin(Math.PI / 2 * (sort ? 1 - x : x)); });
@@ -180,7 +187,7 @@ function lancer(p, g, sons, depuis, quand, c = ac, suivi = suiviLu) {
     const son = sons.get(m.son), debut = debutDe(p, m), fin = debut + m.duree;
     if (!son || fin <= depuis) continue;
     const saut = Math.max(0, depuis - debut), s = c.createBufferSource();
-    s.buffer = tamponDe(p, son);
+    const joue = voixJouee(p, son, m); s.buffer = joue.tampon;
     const f = c.createGain(), t0 = quand + Math.max(0, debut - depuis), t1 = t0 + m.duree - saut, D = m.duree;
     const coupeA = m.decalage > .001, coupeB = son.boucle || m.decalage + D < son.tampon.duration - .001;
     // Durée des fondus de volume : tout le long pour un simple fondu, juste au bord pour les autres styles.
@@ -213,7 +220,7 @@ function lancer(p, g, sons, depuis, quand, c = ac, suivi = suiviLu) {
       const t = Math.max(t0, t1 - B); s.playbackRate.setValueAtTime(1 - x / B, t); s.playbackRate.linearRampToValueAtTime(.001, t1);
     }
     if (son.boucle) { s.loop = true; s.start(t0, (m.decalage + pos) % son.boucle); s.stop(t1); } // batterie : une boucle qui tourne
-    else { s.start(t0, m.decalage + pos, D - saut); s.stop(t1); }
+    else { s.start(t0, Math.max(0, m.decalage - joue.de + pos), D - saut); s.stop(t1); }
     if (c === ac) { s.piste = p.id; sources.push(s); for (const a of aides) sources.push({ piste: p.id, stop: t => { a.gain.cancelScheduledValues(0); a.gain.setTargetAtTime(0, t || ac.currentTime, .01); }, disconnect: () => a.disconnect() }); }
   }
 }
