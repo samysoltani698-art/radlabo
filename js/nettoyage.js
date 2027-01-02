@@ -63,6 +63,7 @@ export function debruiter(brut, taux, force, de = 0, a = Infinity) {
 const calme = (x, taux) => { const h = Math.round(taux * .02), e = []; for (let i = 0; i + h <= x.length; i += h) { let s = 0; for (let j = 0; j < h; j++) s += x[i + j] ** 2; if (s) e.push(Math.sqrt(s / h)); } return quantile(e, .08) / (quantile(e, .85) || 1); };
 // Nettoie la prise brute, puis la prépare comme d'habitude. gain : de combien le bruit baisse par rapport à la voix, en dB.
 export function nettoyer(brut, taux, force, de, a, autre) { // autre : un traitement qui remplace celui-ci (« Studio »)
-  const u = x => x.subarray(Math.round(de * taux), Math.min(x.length, Math.round(a * taux))), b = nettoyerBouche(brut, taux, RESTE[autre ? 'studio' : force] ?? .1, de, a), r = autre ? autre(b.son, taux, de, a) : debruiter(b.son, taux, force, de, a), clics = r.clics + b.claques, propre = autre ? r.son : preparerVoix(r.son, taux, de, a).son, normal = preparerVoix(brut, taux, de, a).son;
-  return { son: propre, clics, souffles: b.souffles, fait: r.fait || [], conseils: r.conseils || [], gain: Math.max(0, 20 * Math.log10((calme(u(normal), taux) + 1e-7) / (calme(u(propre), taux) + 1e-7))) };
+  const u = x => x.subarray(Math.round(de * taux), Math.min(x.length, Math.round(a * taux))), compte = { souffles: 0, claques: 0 }, bouche = x => { const b = nettoyerBouche(x, taux, RESTE[autre ? 'studio' : force] ?? .1, de, a); Object.assign(compte, { souffles: b.souffles, claques: b.claques }); return b.son; },
+    r = autre ? autre(brut, taux, de, a, bouche) : debruiter(bouche(brut), taux, force, de, a), clics = r.clics + compte.claques, propre = autre ? r.son : preparerVoix(r.son, taux, de, a).son, normal = preparerVoix(brut, taux, de, a).son;
+  return { son: propre, clics, souffles: compte.souffles, fait: r.fait || [], conseils: r.conseils || [], gain: Math.max(0, 20 * Math.log10((calme(u(normal), taux) + 1e-7) / (calme(u(propre), taux) + 1e-7))) };
 }

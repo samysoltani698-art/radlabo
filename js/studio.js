@@ -34,9 +34,10 @@ function mesurer(P, E, T, t0, t1, taux) { // équilibre moyen de la voix, et du 
 }
 
 // Renvoie { son, clics, fait, conseils }. fait et conseils : ce qu'on dira à l'écran.
-export function embellir(brut, taux, de = 0, a = Infinity) {
+// bouche : ce qui enlève les bruits de bouche, à faire une fois la saturation réparée.
+export function embellir(brut, taux, de = 0, a = Infinity, bouche = null) {
   const fait = [], conseils = [], t0 = Math.max(3, Math.ceil(de * taux / SAUT) + 3); let haut = 0; for (let i = Math.round(de * taux), f = Math.min(brut.length, a * taux); i < f; i++) haut = Math.max(haut, Math.abs(brut[i])); if (haut < 1e-4) return { son: Float32Array.from(brut), clics: 0, fait, conseils };
-  const { son: sain, repares } = reparerSaturation(brut); if (repares) { fait.push('saturation adoucie'); conseils.push('Ta voix sature : recule un peu du micro.'); }
+  const { son: repare, repares } = reparerSaturation(brut), sain = bouche ? bouche(repare) : repare; if (repares) { fait.push('saturation adoucie'); conseils.push('Ta voix sature : recule un peu du micro.'); }
   const s0 = spectre(sain, taux), t1 = Math.min(s0.T - 4, Math.floor(Math.min(a, sain.length / taux) * taux / SAUT) - 1), m0 = mesurer(s0.P, s0.E, s0.T, t0, t1, taux); if (!m0) return { son: sain, clics: 0, fait, conseils };
   const bruyant = !m0.muet && dB(m0.fort) - dB(rang(s0.E.subarray(t0, t1).filter(v => v > 1e-12), .08)) < 24; if (bruyant) conseils.push('Il y a du bruit autour de toi, ou le micro est loin : approche-toi à 15 cm.');
   s0.P = null; // libère la mémoire avant la suite
