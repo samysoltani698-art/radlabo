@@ -451,13 +451,14 @@ async function demarrer(dernier) {
 let blocages = 0;
 // Dernier recours : l'appli redémarre et rouvre le même projet.
 async function relancer() { if (aGarder() && !await sauverVite()) return; location.reload(); }
+let lanceeLe = 0, relancee = false; // une lecture coupée juste après l'appui est relancée une fois
 async function lire() {
   if (occupe) return;
   if (!duree()) return dire('Importe une prod ou enregistre ta voix d\'abord.');
   const t = moteur.ou();
   try { const e = ecouteAvant && avantMix || projet; await moteur.jouer(e.pistes, sons, t >= duree() - .02 ? 0 : t, .06, e.maitre || null); }
   catch (e) { console.warn(e); if (++blocages < 2) dire('Le son est bloqué. Appuie encore sur lecture.'); else dire('Le son reste bloqué par ton appareil.', 12000, ['Relancer', relancer]); etatLecture(); return; }
-  blocages = 0; etatLecture();
+  blocages = 0; lanceeLe = Date.now(); etatLecture();
 }
 function pause() { moteur.arreter(); etatLecture(); }
 const basculer = () => (moteur.joue() ? pause() : lire());
@@ -1480,7 +1481,7 @@ async function nettoyerPiste(p) {
     const son = sons.get(id); if (!son || son.propre?.force === p.propre) continue;
     const s = await stockage.lire('sons', id); if (!s) continue;
     const t = await moteur.decoder(s.octets), x = t.getChannelData(0).slice(), [de, long] = p.plages?.[id] || p.plage || [0, t.duration], r = await demander('nettoyer', { x, taux: t.sampleRate, force: p.propre, de, a: de + long }, [x.buffer]);
-    son.propre = { force: p.propre, gain: r.gain, fait: r.fait, conseils: r.conseils, tampon: enTampon(r.son, t.sampleRate) };
+    son.propre = { force: p.propre, gain: r.gain, souffles: r.souffles, clics: r.clics, fait: r.fait, conseils: r.conseils, tampon: enTampon(r.son, t.sampleRate) };
   }
 }
 async function accorderTout(pr) {
@@ -1725,12 +1726,12 @@ function lireLecons(LECONS, retour, n = 0) {
 }
 
 /* ---------- nettoyer le son ---------- */
-const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Naturel'], ['studio', 'Studio', 'Rattrape le micro'], ['fort', 'Fort', 'Pièce bruyante']];
+const PROPRES = [['', 'Désactivé', 'Telle quelle'], ['doux', 'Doux', 'Respirations discrètes'], ['studio', 'Studio', 'Son de micro pro'], ['fort', 'Fort', 'Silence total entre les mots']];
 function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
   if (occupe) return; const lot = () => (piste ? [piste] : mesVoix().filter(p => p.morceaux.length)), tous = lot();
   if (!tous.length) return dire('Enregistre ta voix d\'abord, puis reviens la nettoyer.');
   const corps = ouvrirPanneau('Nettoyer le son'); $('ecouter').hidden = false;
-  texte(corps, '<b>Doux</b> enlève le souffle et les petits bruits. <b>Studio</b> corrige aussi le son d\'un micro moyen : voix sourde, nasillarde ou irrégulière. Ta prise d\'origine reste intacte.');
+  texte(corps, 'Enlève les <b>respirations</b>, les <b>bruits de bouche</b>, l\'air qui tape dans le micro et le bruit de fond. Ta prise d\'origine reste intacte.');
   const g = document.createElement('div'); g.className = 'niveaux'; corps.append(g); const etat = texte(corps, ''); etat.className = 'etat'; etat.setAttribute('role', 'status');
   const ab = document.createElement('div'); ab.className = 'onglets'; ab.innerHTML = '<button>Avant</button><button>Après</button>'; corps.append(ab); let tour = 0;
   const niveau = () => (tous.every(p => (p.propre || '') === (tous[0].propre || '')) ? tous[0].propre || '' : null), montrer = () => { [...g.children].forEach((b, i) => b.setAttribute('aria-pressed', niveau() === PROPRES[i][0])); ab.hidden = !tous.some(p => p.propre); [...ab.children].forEach((b, i) => b.setAttribute('aria-selected', compare === (i === 0))); };
@@ -1741,12 +1742,21 @@ function panneauPropre(piste) { // piste : une seule voix ; sans elle, toutes
       if (niveau() === v) return; const moi = ++tour, pr = projet; for (const p of tous) if (v) p.propre = v; else delete p.propre; changer({ propre: v }); if (compare) finComparer(); montrer(); etat.textContent = v === 'studio' ? 'J\'écoute ton micro et je corrige…' : v ? 'Je nettoie ta voix…' : '';
       if (!await rafraichirAccord() || moi !== tour || pr !== projet) return; const gains = tous.flatMap(p => p.morceaux.map(m => sons.get(m.son)?.propre?.gain)).filter(Number.isFinite), db = Math.round(Math.max(0, ...gains));
       const dits = q => [...new Set(tous.flatMap(p => p.morceaux.flatMap(m => sons.get(m.son)?.propre?.[q] || [])))], f = dits('fait').slice(0, 4), aide = dits('conseils')[0];
-      if (v === 'studio') { etat.textContent = (f.length ? f.join(', ').replace(/^./, l => l.toUpperCase()) : 'Voix nettoyée et régulière') + '. Tes prochaines prises aussi.'; if (aide) { const b = document.createElement('b'); b.textContent = ' Conseil : '; etat.append(b, aide); } montrer(); return; }
-      etat.textContent = !v ? 'Tes prochaines prises ne seront plus nettoyées.' : db >= 3 ? `Bruit de fond baissé de ${db} dB. Tes prochaines prises seront nettoyées aussi.` : 'Ta prise était déjà propre. Tes prochaines prises seront nettoyées aussi.'; montrer();
+      const total = q => [...new Set(tous.flatMap(p => p.morceaux.map(m => m.son)))].reduce((s, id) => s + (sons.get(id)?.propre?.[q] || 0), 0), pl = (n, un, des) => (n ? `${n} ${n > 1 ? des : un}` : ''), so = total('souffles'), cl = total('clics'), ote = [pl(so, 'respiration', 'respirations'), pl(cl, 'bruit de bouche', 'bruits de bouche')].filter(Boolean).join(' et '), enleve = ote && ote.replace(/^./, l => l.toUpperCase()) + ` ${v === 'doux' ? 'adouci' : 'enlevé'}${cl ? '' : 'e'}${so + cl > 1 ? 's' : ''}. `;
+      if (v === 'studio') { etat.textContent = enleve + (f.length ? f.join(', ').replace(/^./, l => l.toUpperCase()) : 'Voix nettoyée et régulière') + '. Tes prochaines prises aussi.'; if (aide) { const b = document.createElement('b'); b.textContent = ' Conseil : '; etat.append(b, aide); } montrer(); return; }
+      etat.textContent = !v ? 'Tes prochaines prises ne seront plus nettoyées.' : enleve && db < 3 ? enleve + 'Tes prochaines prises seront nettoyées aussi.' : enleve + (db >= 3 ? `Bruit de fond baissé de ${db} dB. Tes prochaines prises seront nettoyées aussi.` : 'Ta prise était déjà propre. Tes prochaines prises seront nettoyées aussi.'); montrer();
     };
   }
   texte(corps, '<b>Ta voix sonne sous l\'eau ?</b> Choisis Doux. La prod captée par le micro, elle, ne s\'enlève pas : garde un écouteur pendant la prise.');
-  bouton(corps, 'Et maintenant : le mixage', '', () => panneauMixage()); montrer();
+  bouton(corps, 'Et maintenant : le mixage', '', () => panneauMixage());
+  bouton(corps, 'Envoyer ma prise d\'origine', '', () => envoyerPrise(tous)); montrer();
+}
+// La dernière prise, telle que le micro l'a captée, sans aucun traitement.
+async function envoyerPrise(pistes) {
+  const m = pistes.flatMap(p => p.morceaux).at(-1), s = m && await stockage.lire('sons', m.son).catch(() => null); if (!s) return dire('Je ne retrouve pas cette prise.');
+  const f = new File([s.octets], `${projet.nom.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Radlabo'} - voix brute.wav`, { type: 'audio/wav' });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 /* ---------- réglages d'une piste ---------- */
@@ -2350,7 +2360,8 @@ $('decouvrir').hidden = prefs.visite === 'vue'; $('decouvrir').children[0].oncli
 { const b = document.createElement('button'); b.className = 'tuile guide'; b.id = 'revoir'; b.innerHTML = '<svg><use href="#i-play"/></svg><b>Visite guidée</b><small>Un son test</small>'; b.onclick = () => { if (!occupe) { moteur.reveiller().catch(() => {}); visite.lancer(); } }; $('guides').lastElementChild.prepend(b); }
 moteur.surInterruption(() => {
   if (prise) { finirPrise('Enregistrement arrêté par ton appareil. Ta prise est gardée.'); return; }
-  pause(); dire('Lecture mise en pause par ton appareil.'); });
+  const neuve = !document.hidden && Date.now() - lanceeLe < 2500; pause(); // quitter l'appli coupe le son : rien d'anormal, la lecture reprendra au même endroit
+  if (neuve && !relancee) { relancee = true; lire().finally(() => setTimeout(() => { relancee = false; }, 4000)); } });
 preparerInstallation(ouvrirPanneau, dire);
 preparerMisesAJour(async () => { if (aGarder()) await sauverVite(); });
 const dernierOuvert = localStorage.getItem('radlabo-ouvert') ?? 'courant';

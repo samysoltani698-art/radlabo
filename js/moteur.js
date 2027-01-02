@@ -73,7 +73,14 @@ setInterval(() => {
   const fige = repere === ac.currentTime; repere = ac.currentTime; figes = fige ? figes + 1 : 0;
   if (figes >= 3 && !micros) { douteux = true; figes = 0; if (enLecture) interrompu?.(); }
 }, 1000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) cacheLe = Date.now(); else if (cacheLe && Date.now() - cacheLe > LONGUE_ABSENCE && ac && libre()) douteux = true; });
+let heureCachee = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cacheLe = Date.now(); heureCachee = ac?.currentTime || 0; return; }
+  if (!cacheLe || !ac) return; const absence = (Date.now() - cacheLe) / 1000;
+  // Parti en pleine écoute et le son s'est coupé entre-temps : on se met en pause pour de vrai, sans rien dire.
+  if (enLecture && !micros && (ac.state !== 'running' || ac.currentTime - heureCachee < absence * .5 - .5)) { position += Math.max(0, Math.min(heureCachee, ac.currentTime) - depart); depart = ac.currentTime; interrompu?.(); douteux = true; }
+  else if (absence * 1000 > LONGUE_ABSENCE && libre()) douteux = true;
+});
 addEventListener('pageshow', e => { if (e.persisted && libre()) douteux = true; });
 // Au premier appui après un souci, on répare avant même que le bouton touché ne réagisse.
 for (const e of ['pointerdown', 'touchend', 'click']) addEventListener(e, () => { if (ac && dejaEveille && (casse() || ac.state !== 'running')) reveiller().catch(() => {}); }, { capture: true, passive: true });
